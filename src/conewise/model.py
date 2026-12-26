@@ -1,0 +1,306 @@
+"""The public entry point: a Hugging Face model you can ask causal questions."""
+
+from __future__ import annotations
+
+import contextlib
+import warnings
+from dataclasses import dataclass
+from typing import Optional, Sequence, Union
+
+import torch
+from torch import Tensor
+
+from .engine import HEAD_SITES, SITES, Edit, Engine, Run
+from .metrics import Metric, logit_diff
+from .sweep import Add, Constant, Do, Grid, Op, Replace, execute
+
+Text = Union[str, Sequence[str]]
+
+
+@dataclass
+class Pair:
+    """Prompts, their counterfactuals, and the metric that tells them apart.
+
+    ``clean`` and ``corrupt`` are right-padded token ids of equal shape.  ``read`` is the position whose
+    next-token logits the metric looks at.
+    """
+
+    clean: Tensor
+    corrupt: Tensor
+    read: Tensor
+    metric: Metric
+    mask: Optional[Tensor] = None
+
+    def __len__(self) -> int:
+        return self.clean.shape[0]
+
+
+class Model:
+    """Wraps a Hugging Face causal language model without changing it.
+
+    >>> import conewise as cw
+    >>> m = cw.load("gpt2")
+    >>> pair = m.pair("When John and Mary went to the store, John gave a drink to",
+    ...               "When John and Mary went to the store, Mary gave a drink to", " Mary", " John")
+    >>> m.patch(pair, "resid_pre")            # every layer x every position
+    >>> m.patch(pair, "z")                    # every attention head
+    """
+
+    def __init__(self, hf_model, tokenizer=None):
+        self.hf = hf_model.eval()
+        self.tokenizer = tokenizer
+        self.engine = Engine(hf_model)
+        self.n_layers, self.n_heads = self.engine.layout.n_layers, self.engine.layout.n_heads
+        self.d_model = self.engine.layout.d_model
+        self._reuse: Optional[str] = None  # decided by verify(): "full", "layers" or "none"
+
+    # ---- inputs --------------------------------------------------------------------------------
+    @property
+    def device(self) -> torch.device:
+        return self.engine.device
+
+    def tokens(self, text: Text, bos: Optional[bool] = None) -> tuple[Tensor, Tensor]:
+        """Right-padded token ids and lengths.  ``bos``: force (True), forbid (False) or tokenizer default."""
+        if self.tokenizer is None:
+            raise ValueError("this Model has no tokenizer; pass token ids instead of text")
+        texts = [text] if isinstance(text, str) else list(text)
+        ids = [self.tokenizer(t, add_special_tokens=bos is None)["input_ids"] for t in texts]
+        if bos:
+            start = self.tokenizer.bos_token_id if self.tokenizer.bos_token_id is not None else self.tokenizer.eos_token_id
+            ids = [[start, *x] for x in ids]
+        return self._pad(ids)
+
+    def _pad(self, ids: Sequence[Sequence[int]]) -> tuple[Tensor, Tensor]:
+        lengths = torch.tensor([len(x) for x in ids])
+        pad = 0
+        if self.tokenizer is not None:
+            pad = next((t for t in (self.tokenizer.pad_token_id, self.tokenizer.eos_token_id) if t is not None), 0)
+        out = torch.full((len(ids), int(lengths.max())), pad, dtype=torch.long)
+        for i, x in enumerate(ids):
+            out[i, : len(x)] = torch.as_tensor(x)
+        return out.to(self.device), lengths
+
+    def token(self, text: Text, n: int = 1) -> Tensor:
+        """First token id of each answer string (one string is repeated ``n`` times)."""
+        texts = [text] * n if isinstance(text, str) else list(text)
+        return torch.tensor([self.tokenizer(t, add_special_tokens=False)["input_ids"][0] for t in texts])
+
+    def pair(self, clean: Union[Text, Tensor], corrupt: Union[Text, Tensor], answer=None, foil=None, *,
+             metric: Optional[Metric] = None, bos: Optional[bool] = None) -> Pair:  # fmt: skip
+        """Build matched prompts.  ``answer`` and ``foil`` are strings or token ids; or pass a ``metric``."""
+        if isinstance(clean, Tensor):
+            a, b = clean.to(self.device), corrupt.to(self.device)
+            la = lb = torch.full((a.shape[0],), a.shape[1])
+        else:
+            (a, la), (b, lb) = self.tokens(clean, bos), self.tokens(corrupt, bos)
+        if a.shape != b.shape or not torch.equal(la, lb):
+            raise ValueError(
+                f"clean and corrupt prompts must have the same number of tokens (got {la.tolist()} and {lb.tolist()}); "
+                "patching is position by position"
+            )
+        if metric is None:
+            if answer is None or foil is None:
+                raise ValueError("give an answer and a foil, or a metric")
+            ids = [x if isinstance(x, Tensor) else self.token(x, len(a)) for x in (answer, foil)]
+            metric = logit_diff(*(i.view(-1).expand(len(a)) for i in ids))
+        mask = None
+        if int(la.min()) != int(la.max()):
+            mask = (torch.arange(a.shape[1])[None] < la[:, None]).long().to(self.device)
+        return Pair(a, b, (la - 1).to(self.device), metric, mask)
+
+    # ---- running -------------------------------------------------------------------------------
+    @torch.no_grad()
+    def run(self, tokens: Tensor, sites: Sequence[str] = (), mask: Optional[Tensor] = None) -> Run:
+        """One forward pass; the result has ``.activation(site, layer)`` for every requested site."""
+        unknown = set(sites) - set(SITES)
+        if unknown:
+            raise ValueError(f"unknown sites {sorted(unknown)}; choose from {SITES}")
+        return self.engine.run(tokens.to(self.device), [s for s in sites if s != "resid_pre"], mask)
+
+    def verify(self, tolerance: float = 1e-3) -> str:
+        """Compare replays with full forward passes on this model and keep the fastest mode that agrees.
+
+        Runs once per model, on short random prompts.  Returns ``"full"`` (layers and positions are
+        reused), ``"layers"`` (only layers) or ``"none"`` (every intervention is a full forward pass).
+        """
+        g = torch.Generator().manual_seed(0)
+        vocab = self.engine.layout.lm_head.weight.shape[0]
+        ids = torch.randint(0, vocab, (2, 7), generator=g).to(self.device)
+        other = ids.clone()
+        other[:, 3] = torch.randint(0, vocab, (2,), generator=g).to(self.device)
+        metric = Metric("mean", lambda z, _: z[:, 0], torch.tensor([[1], [2]]))
+        base = self.run(ids, ("z", "mlp_out") if self.engine.layout.mlp_name else ("z",))
+        src = self.run(other, ("z", "mlp_out") if self.engine.layout.mlp_name else ("z",))
+        mid = self.n_layers // 2
+        cells = [
+            [Do("resid_pre", 0, Replace(src, "resid_pre", 0), pos=3)],
+            [Do("resid_pre", mid, Replace(src, "resid_pre", mid), pos=3)],
+            [Do("z", mid, Replace(src, "z", mid), unit=0)],
+        ]
+        read = torch.full((2,), 6)
+        want, base_want, _ = execute(self.engine, base, cells, metric, read, naive=True)
+        with torch.no_grad():
+            direct = self.hf(input_ids=ids, use_cache=False).logits[:, -1].float()
+        scale = max(1.0, float(direct.abs().max()))
+        if (direct[[0, 1], [1, 2]] - base_want).abs().max() > tolerance * scale:
+            raise RuntimeError("the readout does not reproduce this model's logits; please report the architecture")
+        for mode in ("full", "layers"):
+            try:
+                got, _, _ = execute(self.engine, base, cells, metric, read, reuse_positions=mode == "full")
+                if (got - want).abs().max() <= tolerance * scale:
+                    self._reuse = mode
+                    return mode
+            except (RuntimeError, IndexError, TypeError, ValueError):
+                pass
+        warnings.warn("replays do not match full forward passes for this architecture; falling back to full passes", stacklevel=2)
+        self._reuse = "none"
+        return "none"
+
+    def sweep(self, base: Run, cells: Sequence[Sequence[Do]], metric: Metric, read: Tensor, mask=None, naive=False):
+        """Evaluate arbitrary interventions.  ``cells[i]`` is a list of :class:`Do` applied together."""
+        if self._reuse is None and not naive:
+            self.verify()
+        mode = "none" if naive else self._reuse
+        return execute(self.engine, base, cells, metric, read, naive=mode == "none", reuse_positions=mode == "full",
+                       attention_mask=mask)  # fmt: skip
+
+    # ---- sweeps --------------------------------------------------------------------------------
+    def patch(self, pair: Pair, site: str = "resid_pre", *, layers: Optional[Sequence[int]] = None, positions="auto",
+              units="auto", direction: str = "denoise", naive: bool = False) -> Grid:  # fmt: skip
+        """Activation patching over a grid of sites.
+
+        ``direction="denoise"`` runs the corrupt prompts and patches clean activations in;
+        ``"noise"`` runs the clean prompts and patches corrupt activations in.  By default head sites
+        sweep every layer and head (patched at all positions) and other sites every layer and position.
+        ``positions`` may be ``"each"``, ``"all"`` or a list; ``units`` may be ``"each"``, ``None`` or a list.
+        """
+        if direction not in ("denoise", "noise"):
+            raise ValueError("direction must be 'denoise' or 'noise'")
+        site = "resid_pre" if site == "resid" else site
+        if site not in SITES:
+            raise ValueError(f"unknown site {site!r}; choose one of {SITES}")
+        head_site = site in HEAD_SITES
+        if positions == "auto":
+            positions = "all" if head_site else "each"
+        if units == "auto":
+            units = "each" if head_site else None
+        base_ids, src_ids = (pair.corrupt, pair.clean) if direction == "denoise" else (pair.clean, pair.corrupt)
+        base, src = self.run(base_ids, (site,), pair.mask), self.run(src_ids, (site,), pair.mask)
+        layers = list(range(self.n_layers)) if layers is None else list(layers)
+        ops = {l: Replace(src, site, l) for l in layers}
+        return self._grid(site, base, src, ops, pair, layers, positions, units, naive)
+
+    def ablate(self, pair: Pair, site: str = "z", value: Union[str, float, Tensor] = "zero", *, layers=None, positions="all",
+               units="auto", naive: bool = False) -> Grid:  # fmt: skip
+        """Replace activations by zero, by their mean over the prompts, or by a given value, on the clean prompts."""
+        base = self.run(pair.clean, (site,), pair.mask)
+        layers = list(range(self.n_layers)) if layers is None else list(layers)
+        ops: dict[int, Op] = {}
+        for l in layers:
+            if value == "zero" if isinstance(value, str) else False:
+                ops[l] = Constant(0.0)
+            elif isinstance(value, str) and value == "mean":
+                a = base.activation(site, l)
+                keep = pair.mask.bool() if pair.mask is not None else torch.ones(a.shape[:2], dtype=torch.bool, device=a.device)
+                ops[l] = Constant(a[keep].mean(0))
+            elif isinstance(value, str):
+                raise ValueError("value must be 'zero', 'mean', a number or a tensor")
+            else:
+                ops[l] = Constant(value)
+        units = ("each" if site in HEAD_SITES else None) if units == "auto" else units
+        return self._grid(site, base, None, ops, pair, layers, positions, units, naive)
+
+    def steer(self, pair: Pair, vector: Tensor, coefficients: Sequence[float] = (1.0,), *, layers=None, positions="all",
+              naive: bool = False) -> Grid:  # fmt: skip
+        """Add ``c * vector`` to the residual stream entering each layer, for every coefficient ``c``."""
+        base = self.run(pair.clean, (), pair.mask)
+        layers = list(range(self.n_layers)) if layers is None else list(layers)
+        coef = torch.tensor([c for _ in layers for c in coefficients], dtype=torch.float32, device=self.device)
+        op = Add(vector.to(self.device), coef)
+        cells = [[Do("resid_pre", l, op, pos=None)] for l in layers for _ in coefficients]
+        if positions != "all":
+            cells = [[Do("resid_pre", l, op, pos=p) for p in positions] for l in layers for _ in coefficients]
+        values, base_value, plan = self.sweep(base, cells, pair.metric, pair.read, pair.mask, naive)
+        axes = [("layer", layers), ("coefficient", list(coefficients))]
+        return Grid(values.view(len(layers), len(coefficients), -1), axes, base_value, None, "resid_pre", plan)
+
+    def _grid(self, site, base, src, ops, pair, layers, positions, units, naive) -> Grid:
+        T = base.shape[1]
+        pos = list(range(T)) if positions == "each" else ([None] if positions == "all" else list(positions))
+        n_units = base.activation(site, layers[0]).shape[2] if units is not None else 0
+        unit = [None] if units is None else (list(range(n_units)) if units == "each" else list(units))
+        cells = [[Do(site, l, ops[l], unit=u, pos=p)] for l in layers for u in unit for p in pos]
+        values, base_value, plan = self.sweep(base, cells, pair.metric, pair.read, pair.mask, naive)
+        axes = [("layer", layers)]
+        if units is not None:
+            axes.append(("head" if site in HEAD_SITES else "unit", unit))
+        if positions != "all":
+            axes.append(("position", pos))
+        target = None
+        if src is not None:
+            ex = torch.arange(len(pair), device=self.device)
+            tok = pair.metric.tokens
+            z = self.engine.logits(src.resid[self.n_layers][ex, pair.read], None if tok is None else tok.to(self.device))
+            target = pair.metric.fn(z.float(), ex)
+        return Grid(values.view(*(len(a) for _, a in axes), -1), axes, base_value, target, site, plan)
+
+    # ---- live interventions --------------------------------------------------------------------
+    @contextlib.contextmanager
+    def intervene(self, *interventions: Do):
+        """Apply interventions to every forward pass inside the block, including ``hf.generate``.
+
+        Positions are not supported here because generation feeds one token at a time.
+        """
+        from .engine import Tap
+
+        tap = Tap()
+        for d in interventions:
+            if d.pos is not None:
+                raise ValueError("intervene() applies to every position; use sweep() for single positions")
+            tap.edits.setdefault((d.site, d.layer), []).append(_Everywhere(d))
+        lay, handles = self.engine.layout, []
+
+        def pre(l):
+            def hook(_mod, args, kwargs):
+                if args:
+                    return (tap.visit("resid_pre", l, args[0]), *args[1:]), kwargs
+                return args, {**kwargs, "hidden_states": tap.visit("resid_pre", l, kwargs["hidden_states"])}
+
+            return hook
+
+        try:
+            for l in range(self.n_layers):
+                if tap.wants("resid_pre", l):
+                    handles.append(lay.layers[l].register_forward_pre_hook(pre(l), with_kwargs=True))
+            with self.engine.tapped(tap):
+                yield self
+        finally:
+            for h in handles:
+                h.remove()
+
+
+class _Everywhere(Edit):
+    """An edit of every row of whatever batch comes by."""
+
+    def __init__(self, d: Do):
+        super().__init__(d.site, d.layer, None, None, None, None, None)
+        self.d = d
+
+    def apply(self, x: Tensor) -> Tensor:
+        n = x.shape[0]
+        rows = torch.arange(n, device=x.device)
+        units = None if self.d.unit is None else torch.full_like(rows, self.d.unit)
+        sel = (rows, slice(None)) if units is None else (rows, slice(None), units)
+        x = x.clone()
+        x[sel] = self.d.op(x[sel], rows, None, units, slice(0, x.shape[1]), torch.zeros_like(rows)).to(x.dtype)
+        return x
+
+
+def load(name: str, *, dtype: Union[str, torch.dtype] = "auto", device: Optional[str] = None, **kwargs) -> Model:
+    """Load a model and tokenizer from the Hugging Face Hub or a local folder."""
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    hf = AutoModelForCausalLM.from_pretrained(name, dtype=dtype, **kwargs)
+    if device is not None:
+        hf = hf.to(device)
+    return Model(hf, AutoTokenizer.from_pretrained(name))
