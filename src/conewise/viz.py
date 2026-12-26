@@ -28,9 +28,8 @@ def heatmap(values: Sequence[Sequence[float]], rows: Sequence, columns: Sequence
     limit = limit or (max(flat) if flat else 1.0) or 1.0
     show = len(columns) <= 24
     cell = "min-width:2.6em;" if show else "min-width:0.9em;"
-    out = [
-        '<div style="font:12px/1.35 system-ui,sans-serif;overflow-x:auto;color:#111;background:#fff;padding:8px;border-radius:6px">'
-    ]
+    box = "font:12px/1.35 system-ui,sans-serif;overflow-x:auto;color:#111;background:#fff;padding:8px;border-radius:6px"
+    out = [f'<div style="{box}">']
     if title:
         out.append(f'<div style="font-weight:600;margin:0 0 6px">{html.escape(title)}</div>')
     out.append('<table style="border-collapse:separate;border-spacing:1px"><thead><tr>')

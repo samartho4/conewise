@@ -360,7 +360,8 @@ class EdgeKernel:
                                         qk if qk[0] is not None else None))  # fmt: skip
                 win = torch.cat([T_(m.gate_proj.weight), T_(m.up_proj.weight)]).t()[None]
                 bin_ = None if m.gate_proj.bias is None else torch.cat([T_(m.gate_proj.bias), T_(m.up_proj.bias)])[None, None]
-                mlp.append(_make_block(dtype, "mlp", rms(b.post_attention_layernorm), win, bin_, T_(m.down_proj.weight).t()[None],
+                wout = T_(m.down_proj.weight).t()[None]
+                mlp.append(_make_block(dtype, "mlp", rms(b.post_attention_layernorm), win, bin_, wout,
                                        T_(m.down_proj.bias), _gated(_act(cfg.hidden_act))))  # fmt: skip
             return cls(EdgeLayout(cfg.num_hidden_layers, H), attn, mlp, tr.embed_tokens.weight.detach(), None, tr.rotary_emb,
                        rms(tr.norm), hf_model.lm_head.weight.detach(), T_(hf_model.lm_head.bias), dtype)  # fmt: skip

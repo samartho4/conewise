@@ -6,9 +6,12 @@ soon as edges are removed.  Here the score is taken *at the circuit under constr
 again: start from the whole model, take the gradient of the objective with respect to every edge
 (present or absent) at the current circuit, add it to a running total, and keep the edges with the
 largest totals while the allowed number of edges shrinks.  Totals change slowly, so the circuit moves
-in small steps and each linear estimate is used close to where it was made.  The circuits visited
-near the end of each size still flicker around a common core; the edges that are present most often
-form the *consensus* circuit, which is reliably better than any single one of them.
+in small steps and each linear estimate is used close to where it was made.
+
+Two details matter a lot.  Gradients are scaled to unit size before they are added; otherwise the
+large gradients of large circuits drown what is learned later about small ones.  And the circuits
+visited near the end of each size still flicker around a common core: the edges that are present most
+often form the *consensus* circuit, which is better than the circuits it is made from.
 """
 
 from __future__ import annotations
@@ -126,12 +129,13 @@ class CircuitSearch:
 
     # ---- data ----------------------------------------------------------------------------------
     def _batch_order(self, g: torch.Generator) -> list[Tensor]:
-        """Batches of prompts with similar active windows, in random order."""
+        """Batches of prompts with similar active windows, ordered so that any stretch covers all kinds."""
         w, perm = self.train.window, torch.randperm(len(self.train), generator=g)
         perm = perm[torch.argsort(w[perm], stable=True)]
         n = min(self.cfg.batch_size, len(perm))
         batches = [perm[i : i + n] for i in range(0, len(perm) - n + 1, n)]
-        return [batches[i] for i in torch.randperm(len(batches), generator=g).tolist()]
+        stride = max(1, round(math.sqrt(len(batches))))
+        return [batches[i] for o in torch.randperm(stride, generator=g).tolist() for i in range(o, len(batches), stride)]
 
     def _next_batch(self):
         i = self.state.batch
@@ -189,7 +193,7 @@ class CircuitSearch:
             for size in cfg.sizes:
                 st.candidates.append(self.evaluate(top_edges(first, budget(lay, size), self.real), size))
             # The match objective is flat at the full model, so it needs a starting direction.
-            st.total = first if cfg.objective == "match" else self.k.empty_mask()
+            st.total = first / first[self.real].abs().mean() if cfg.objective == "match" else self.k.empty_mask()
         for i in range(st.stage, len(cfg.sizes)):
             size, steps = cfg.sizes[i], cfg.steps_for(i)
             target = budget(lay, size)
@@ -197,7 +201,7 @@ class CircuitSearch:
             while st.step < steps:
                 t = st.step + 1
                 value, g = self._gradient(st.mask.to(self.k.dtype))
-                st.total += g
+                st.total.add_(g, alpha=(t / steps) / max(float(g[self.real].abs().mean()), 1e-30))
                 n = max(target, int(start * (target / start) ** min(1.0, t / max(1, cfg.shrink * steps))))
                 st.mask = top_edges(st.total, n, self.real)
                 if cfg.objective == "maximise" and n == target:

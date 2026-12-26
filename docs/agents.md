@@ -55,8 +55,12 @@ A capsule is a `.cone` file. It holds a script, its inputs, the results its auth
 
 def main(cw):
     m = cw.load("openai-community/gpt2")
-    pair = m.pair("When John and Mary went to the store, John gave a drink to",
-                  "When John and Mary went to the store, Mary gave a drink to", " Mary", " John")
+    pair = m.pair(
+        "When John and Mary went to the store, John gave a drink to",
+        "When John and Mary went to the store, Mary gave a drink to",
+        " Mary",
+        " John",
+    )
     grid = m.patch(pair, "z")
     return {"top": grid.top(5), "effect": grid.effect()}
 ```

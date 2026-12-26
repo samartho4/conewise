@@ -93,7 +93,8 @@ soon as edges are removed, because an edge's effect depends on what else is ther
 
 1. Start with the whole model as the circuit.
 2. Take the gradient of the objective with respect to every edge, on a small batch, at the current circuit.
-   Add it to a running total.
+   Scale it to unit size and add it to a running total. The scaling matters: gradients at large circuits are
+   much larger, and would otherwise drown what is learned later.
 3. Keep the edges with the largest totals. The allowed number of edges shrinks from step to step until it
    reaches the target.
 4. Near the end of each size, let the circuits that are visited vote. The edges present most often form the

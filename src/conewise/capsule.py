@@ -341,6 +341,8 @@ def _execute(folder: Path) -> dict:
     sys.path.insert(0, str(folder))
     os.chdir(folder)
     try:
+        for needed in ("torch", "transformers"):  # conewise itself imports them late
+            importlib.import_module(needed)
         cw, data = importlib.import_module("conewise"), importlib.import_module("conewise.sandbox").plain_data
     except ModuleNotFoundError as e:
         used = " and ".join(f"{k}=={manifest['versions'].get(k)}" for k in ("torch", "transformers"))

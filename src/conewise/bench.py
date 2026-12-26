@@ -75,7 +75,8 @@ def _search(args: argparse.Namespace) -> Outcome:
         "files": [f.name for f in files],
         "edges": {str(p): int(m.sum()) for p, m in found.items()},
     }
-    text = f"wrote {len(files)} circuits to {args.out}\nscore them with: conewise bench score {args.out} --model {args.model} --task {args.task}"
+    text = f"wrote {len(files)} circuits to {args.out}\nscore them with: conewise bench score {args.out} "
+    text += f"--model {args.model} --task {args.task}"
     return 0, data, text
 
 
