@@ -71,6 +71,9 @@ class Plan:
         return sum(int(self.n_layers - self.row_entry[b.rows].min()) for b in self.batches if len(b.rows))
 
     def explain(self) -> str:
+        """What was skipped and shared, as a small table."""
+        if not self.batches:
+            return "nothing to replay"
         n = self.n_cells * self.n_examples
         live = n - self.no_op - self.dead
         by_layer = self.n_positions * int((self.n_layers - self.row_entry).sum())
@@ -81,7 +84,10 @@ class Plan:
             ("recompute only positions after the edit", self.work),
         ]
         width = max(len(s) for s, _ in steps)
-        lines = [f"{self.n_cells:,} interventions x {self.n_examples:,} prompts, {self.n_layers} layers, {self.n_positions} positions"]
+        lines = [
+            f"{self.n_cells:,} interventions x {self.n_examples:,} prompts, "
+            f"{self.n_layers} layers, {self.n_positions} positions"
+        ]
         for s, w in steps:
             lines.append(f"  {s:<{width}}  {w:>14,} layer-positions  {w / max(1, self.naive_work):>7.1%}")
         ratio = self.naive_work / self.work if self.work else float("inf")

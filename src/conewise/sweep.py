@@ -185,7 +185,7 @@ def execute(
 
     def evaluate(final_at_read: Tensor, ex: Tensor) -> Tensor:
         z = engine.logits(final_at_read, None if tokens is None else tokens[ex])
-        return metric.fn(z.float(), ex)
+        return metric.fn(z if z.dtype == torch.float64 else z.float(), ex)
 
     base_value = evaluate(base.resid[L][allex, read], allex)
     lines = [(c, d) for c, ds in enumerate(cells) for d in ds]

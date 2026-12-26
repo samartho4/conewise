@@ -166,3 +166,48 @@ def test_errors_are_clear():
         m.pair(torch.zeros(1, 4, dtype=torch.long), torch.zeros(1, 5, dtype=torch.long), torch.tensor([1]), torch.tensor([2]))
     with pytest.raises(ValueError, match="unknown site"):
         m.patch(random_pair(m.hf.config.vocab_size), "nope")
+
+
+class Blend(cw.Replace):
+    """Move a small step from the current activation towards the source."""
+
+    eps = 0.02
+
+    def __call__(self, cur, *where):
+        return cur + self.eps * (super().__call__(cur, *where) - cur)
+
+
+@pytest.mark.parametrize("family", FAMILIES)
+@pytest.mark.parametrize("site", ["resid_pre", "z", "mlp_out", "v", "mlp_act"])
+def test_attribution_is_the_derivative_of_patching(family, site):
+    m = cw.Model(tiny(family))
+    pair = random_pair(m.hf.config.vocab_size)
+    est = m.attribute(pair, site)
+    base, src = m.run(pair.corrupt, (site,)), m.run(pair.clean, (site,))
+    by_head = site in ("z", "v")
+    cells = [
+        [cw.Do(site, l, Blend(src, site, l), unit=i if by_head else None, pos=None if by_head else i)]
+        for l in range(m.n_layers)
+        for i in range(base.activation(site, 0).shape[2] if by_head else base.shape[1])
+    ]
+    values, base_value, _ = m.sweep(base, cells, pair.metric, pair.read)
+    exact = ((values - base_value) / Blend.eps).flatten()
+    linear = (est.values - est.base).flatten()
+    assert exact.abs().max() > 1e-3
+    assert (exact - linear).norm() < 0.05 * exact.norm()
+
+
+def test_attribution_leaves_the_model_untouched():
+    m = cw.Model(tiny("gpt2"))
+    m.attribute(random_pair(m.hf.config.vocab_size), "z")
+    assert all(p.grad is None and p.requires_grad for p in m.hf.parameters())
+
+
+def test_screen_reports_exact_effects():
+    m = cw.Model(tiny("llama"))
+    pair = random_pair(m.hf.config.vocab_size)
+    exact = m.patch(pair, "z").effect()
+    rows = m.screen(pair, "z", k=4)
+    assert len(rows) == 4
+    for r in rows:
+        assert abs(r["effect"] - float(exact[r["layer"], r["head"]])) < 2e-3

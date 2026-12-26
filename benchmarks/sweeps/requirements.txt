@@ -1,0 +1,9 @@
+# The newest releases that install together (December 2026). TransformerLens 4.5.0 needs transformers < 5.24,
+# because 5.24 renamed the cache argument of decoder layers, so every contender runs on transformers 5.23.0.
+# For CPU-only machines install torch first: uv pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+torch==2.16.0
+transformers==5.23.0
+transformer-lens==4.5.0
+nnsight==0.8.4
+pyvene==0.1.8
+datasets==5.2.0

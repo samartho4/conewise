@@ -377,7 +377,8 @@ class EdgeKernel:
                 mlp.append(_make_block(dtype, "mlp", ln(b.post_attention_layernorm), T_(m.dense_h_to_4h.weight).t()[None],
                                        T_(m.dense_h_to_4h.bias)[None, None], T_(m.dense_4h_to_h.weight).t()[None],
                                        T_(m.dense_4h_to_h.bias), _act(cfg.hidden_act)))  # fmt: skip
-            return cls(EdgeLayout(cfg.num_hidden_layers, H, bool(cfg.use_parallel_residual)), attn, mlp, tr.embed_in.weight.detach(),
+            layout = EdgeLayout(cfg.num_hidden_layers, H, bool(cfg.use_parallel_residual))
+            return cls(layout, attn, mlp, tr.embed_in.weight.detach(),
                        None, tr.rotary_emb, ln(tr.final_layer_norm), hf_model.get_output_embeddings().weight.detach(),
                        None, dtype)  # fmt: skip
         raise UnsupportedArchitecture(f"no edge kernel for model_type={kind!r}; supported: {', '.join(cls.FAMILIES)}")

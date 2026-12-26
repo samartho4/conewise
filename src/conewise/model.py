@@ -7,11 +7,13 @@ import warnings
 from dataclasses import dataclass
 from typing import Optional, Sequence, Union
 
+import numpy as np
 import torch
 from torch import Tensor
 
 from .engine import HEAD_SITES, SITES, Edit, Engine, Run
 from .metrics import Metric, logit_diff
+from .plan import Plan
 from .sweep import Add, Constant, Do, Grid, Op, Replace, execute
 
 Text = Union[str, Sequence[str]]
@@ -152,7 +154,9 @@ class Model:
                     return mode
             except (RuntimeError, IndexError, TypeError, ValueError):
                 pass
-        warnings.warn("replays do not match full forward passes for this architecture; falling back to full passes", stacklevel=2)
+        warnings.warn(
+            "replays do not match full forward passes for this architecture; falling back to full passes", stacklevel=2
+        )
         self._reuse = "none"
         return "none"
 
@@ -197,16 +201,16 @@ class Model:
         layers = list(range(self.n_layers)) if layers is None else list(layers)
         ops: dict[int, Op] = {}
         for l in layers:
-            if value == "zero" if isinstance(value, str) else False:
-                ops[l] = Constant(0.0)
-            elif isinstance(value, str) and value == "mean":
-                a = base.activation(site, l)
-                keep = pair.mask.bool() if pair.mask is not None else torch.ones(a.shape[:2], dtype=torch.bool, device=a.device)
-                ops[l] = Constant(a[keep].mean(0))
-            elif isinstance(value, str):
-                raise ValueError("value must be 'zero', 'mean', a number or a tensor")
-            else:
+            if not isinstance(value, str):
                 ops[l] = Constant(value)
+            elif value == "zero":
+                ops[l] = Constant(0.0)
+            elif value == "mean":
+                a = base.activation(site, l)
+                real = a[pair.mask.bool()] if pair.mask is not None else a.flatten(0, 1)
+                ops[l] = Constant(real.mean(0))
+            else:
+                raise ValueError("value must be 'zero', 'mean', a number or a tensor")
         units = ("each" if site in HEAD_SITES else None) if units == "auto" else units
         return self._grid(site, base, None, ops, pair, layers, positions, units, naive)
 
@@ -224,6 +228,92 @@ class Model:
         axes = [("layer", layers), ("coefficient", list(coefficients))]
         return Grid(values.view(len(layers), len(coefficients), -1), axes, base_value, None, "resid_pre", plan)
 
+    def attribute(self, pair: Pair, site: str = "z", *, layers=None, positions="auto", units="auto",
+                  direction: str = "denoise") -> Grid:  # fmt: skip
+        """Attribution patching: estimate :meth:`patch` for the whole grid from one backward pass.
+
+        The estimate is linear, ``(source - base) . d metric / d activation``.  It is cheap and usually ranks
+        interventions well, but it can be far off for single cells; see :meth:`screen`.
+        """
+        if direction not in ("denoise", "noise"):
+            raise ValueError("direction must be 'denoise' or 'noise'")
+        site = "resid_pre" if site == "resid" else site
+        if site == "pattern" or site not in SITES:
+            raise ValueError(f"cannot attribute to site {site!r}")
+        head_site = site in HEAD_SITES
+        positions = ("all" if head_site else "each") if positions == "auto" else positions
+        units = ("each" if head_site else None) if units == "auto" else units
+        base_ids, src_ids = (pair.corrupt, pair.clean) if direction == "denoise" else (pair.clean, pair.corrupt)
+        src = self.run(src_ids, (site,), pair.mask)
+        layers = list(range(self.n_layers)) if layers is None else list(layers)
+        ex = torch.arange(len(pair), device=self.device)
+        tok = None if pair.metric.tokens is None else pair.metric.tokens.to(self.device)
+        frozen = [p for p in self.hf.parameters() if p.requires_grad]
+        first = self.engine.layout.layers[0]
+
+        def need_grad(_mod, args, kwargs):
+            x = args[0] if args else kwargs["hidden_states"]
+            x = x.detach().requires_grad_(True)
+            return ((x, *args[1:]), kwargs) if args else (args, {**kwargs, "hidden_states": x})
+
+        for p in frozen:
+            p.requires_grad_(False)
+        handle = first.register_forward_pre_hook(need_grad, with_kwargs=True)
+        try:
+            with torch.enable_grad():
+                base = self.engine.run(base_ids, [site] if site != "resid_pre" else [], pair.mask, keep_grad=True)
+                z = self.engine.logits(base.resid[self.n_layers][ex, pair.read], tok)
+                value = pair.metric.fn(z if z.dtype == torch.float64 else z.float(), ex)
+                value.sum().backward()
+        finally:
+            handle.remove()
+            for p in frozen:
+                p.requires_grad_(True)
+        est = []
+        for l in layers:
+            a = base.activation(site, l)
+            est.append(((src.activation(site, l) - a.detach()) * a.grad).float().sum(-1))  # [B, T] or [B, T, units]
+        e = torch.stack(est)  # [layers, B, T, (units)]
+        axes = [("layer", layers)]
+        if units is None and e.dim() == 4:
+            e = e.sum(-1)
+        if units is not None:
+            unit = list(range(e.shape[-1])) if units == "each" else list(units)
+            e = e[..., unit].movedim(-1, 1)  # [layers, units, B, T]
+            axes.append(("head" if head_site else "unit", unit))
+        if positions == "all":
+            e = e.sum(-1)
+        else:
+            pos = list(range(e.shape[-1])) if positions == "each" else list(positions)
+            e = e[..., pos].movedim(-1, -2)
+            axes.append(("position", pos))
+        with torch.no_grad():
+            target = self._metric_of(src, pair)
+        base_value = value.detach()
+        plan = Plan(int(e[..., 0].numel()), len(pair), self.n_layers, base.shape[1], *(np.zeros(0, dtype=np.int64),) * 4)
+        return Grid(base_value + e, axes, base_value, target, site, plan)
+
+    def screen(self, pair: Pair, site: str = "z", k: int = 20, *, direction: str = "denoise", **kw) -> list[dict]:
+        """Estimate every intervention with :meth:`attribute`, then measure the ``k`` largest exactly.
+
+        Returns rows with ``estimate`` and ``effect``, sorted by the exact effect.
+        """
+        est = self.attribute(pair, site, direction=direction, **kw)
+        rows = est.top(k)
+        site = est.site
+        base_ids, src_ids = (pair.corrupt, pair.clean) if direction == "denoise" else (pair.clean, pair.corrupt)
+        base, src = self.run(base_ids, (site,), pair.mask), self.run(src_ids, (site,), pair.mask)
+        ops = {l: Replace(src, site, l) for l in {r["layer"] for r in rows}}
+        cells = [
+            [Do(site, r["layer"], ops[r["layer"]], unit=r.get("head", r.get("unit")), pos=r.get("position"))] for r in rows
+        ]
+        values, base_value, _ = self.sweep(base, cells, pair.metric, pair.read, pair.mask)
+        gap = est.target.mean() - base_value.mean()
+        for r, v in zip(rows, values.mean(-1)):
+            r["estimate"] = r.pop("effect")
+            r["effect"] = round(float((v - base_value.mean()) / gap), 4)
+        return sorted(rows, key=lambda r: -abs(r["effect"]))
+
     def _grid(self, site, base, src, ops, pair, layers, positions, units, naive) -> Grid:
         T = base.shape[1]
         pos = list(range(T)) if positions == "each" else ([None] if positions == "all" else list(positions))
@@ -236,13 +326,15 @@ class Model:
             axes.append(("head" if site in HEAD_SITES else "unit", unit))
         if positions != "all":
             axes.append(("position", pos))
-        target = None
-        if src is not None:
-            ex = torch.arange(len(pair), device=self.device)
-            tok = pair.metric.tokens
-            z = self.engine.logits(src.resid[self.n_layers][ex, pair.read], None if tok is None else tok.to(self.device))
-            target = pair.metric.fn(z.float(), ex)
+        target = None if src is None else self._metric_of(src, pair)
         return Grid(values.view(*(len(a) for _, a in axes), -1), axes, base_value, target, site, plan)
+
+    @torch.no_grad()
+    def _metric_of(self, run: Run, pair: Pair) -> Tensor:
+        ex = torch.arange(len(pair), device=self.device)
+        tok = None if pair.metric.tokens is None else pair.metric.tokens.to(self.device)
+        z = self.engine.logits(run.resid[self.n_layers][ex, pair.read], tok)
+        return pair.metric.fn(z if z.dtype == torch.float64 else z.float(), ex)
 
     # ---- live interventions --------------------------------------------------------------------
     @contextlib.contextmanager
