@@ -8,10 +8,11 @@ again: start from the whole model, take the gradient of the objective with respe
 largest totals while the allowed number of edges shrinks.  Totals change slowly, so the circuit moves
 in small steps and each linear estimate is used close to where it was made.
 
-Two details matter a lot.  Gradients are scaled to unit size before they are added; otherwise the
-large gradients of large circuits drown what is learned later about small ones.  And the circuits
-visited near the end of each size still flicker around a common core: the edges that are present most
-often form the *consensus* circuit, which is better than the circuits it is made from.
+Three details matter a lot.  Gradients are scaled to unit size before they are added; otherwise the
+large gradients of large circuits drown what is learned later about small ones.  What was learned at
+the previous size only counts for a fixed share when the size changes, for the same reason.  And the
+circuits visited near the end of each size still flicker around a common core: the edges that are
+present most often form the *consensus* circuit, which is better than the circuits it is made from.
 """
 
 from __future__ import annotations
@@ -25,10 +26,10 @@ from typing import Callable, Optional, Sequence, Union
 import torch
 from torch import Tensor
 
-from .edges import EdgeKernel, PairBatch
+from .edges import EdgeKernel, EdgeLayout, PairBatch
 from .mib import FRACTIONS, budget
 
-__all__ = ["CircuitSearch", "SearchConfig", "attribute_edges", "top_edges"]
+__all__ = ["Circuit", "CircuitSearch", "SearchConfig", "attribute_edges", "find_circuit", "top_edges"]
 
 
 def top_edges(scores: Tensor, n: int, real: Tensor) -> Tensor:
@@ -72,7 +73,7 @@ class SearchConfig:
     batch_size: int = 16
     shrink: float = 0.4  # share of each size's steps used to shrink to it
     consensus: float = 0.3  # share of each size's steps that vote on the consensus circuit
-    carry: float = 0.5  # how much of the running total survives a change of size
+    carry: float = 0.25  # weight of what earlier sizes taught, relative to the evidence gathered at the new size
     seed: int = 0
     valid_prompts: int = 256
 
@@ -93,6 +94,7 @@ class _State:
     stage: int = 0
     step: int = 0
     total: Optional[Tensor] = None
+    weight: float = 0.0  # sum of the weights of the gradients in ``total``
     mask: Optional[Tensor] = None
     votes: Optional[Tensor] = None
     batch: int = 0
@@ -193,7 +195,8 @@ class CircuitSearch:
             for size in cfg.sizes:
                 st.candidates.append(self.evaluate(top_edges(first, budget(lay, size), self.real), size))
             # The match objective is flat at the full model, so it needs a starting direction.
-            st.total = first / first[self.real].abs().mean() if cfg.objective == "match" else self.k.empty_mask()
+            match = cfg.objective == "match"
+            st.total, st.weight = (first / first[self.real].abs().mean(), 1.0) if match else (self.k.empty_mask(), 0.0)
         for i in range(st.stage, len(cfg.sizes)):
             size, steps = cfg.sizes[i], cfg.steps_for(i)
             target = budget(lay, size)
@@ -202,7 +205,8 @@ class CircuitSearch:
                 t = st.step + 1
                 value, g = self._gradient(st.mask.to(self.k.dtype))
                 st.total.add_(g, alpha=(t / steps) / max(float(g[self.real].abs().mean()), 1e-30))
-                n = max(target, int(start * (target / start) ** min(1.0, t / max(1, cfg.shrink * steps))))
+                st.weight += t / steps
+                n = max(target, int(start * (target / max(start, 1)) ** min(1.0, t / max(1, cfg.shrink * steps))))
                 st.mask = top_edges(st.total, n, self.real)
                 if cfg.objective == "maximise" and n == target:
                     st.mask &= st.total > 0  # an edge that hurts is not worth its place
@@ -216,6 +220,8 @@ class CircuitSearch:
                     self.progress(f"size {size:<6} step {t}/{steps}  objective {mean:8.3f}  {time.time() - t0:6.0f}s")
                     self._save()
             rank = torch.argsort(torch.argsort(st.total.flatten())).view_as(st.total) / st.total.numel()
+            st.mask = st.mask if int(st.mask.sum()) <= target else top_edges(st.total, target, self.real)
+            st.votes = st.mask.float() if st.votes is None else st.votes  # nobody voted: the last circuit decides
             voted = top_edges(st.votes + rank, target, self.real)  # ties are broken by the running total
             finalists = {"consensus": voted, "majority": voted & (st.votes > st.votes.max() / 2), "last": st.mask}
             finalists = {name: self.evaluate(m, size) for name, m in finalists.items()}
@@ -223,7 +229,9 @@ class CircuitSearch:
             best = max(finalists.values(), key=lambda c: c.value)
             self.progress(f"size {size:<6} done: " + ", ".join(f"{n} f={c.faithfulness:.3f}" for n, c in finalists.items()))
             st.mask, st.votes, st.step, st.stage = best.mask.to(self.k.device), None, 0, i + 1
-            st.total = st.total * cfg.carry
+            if i + 1 < len(cfg.sizes) and st.weight > 0:  # the gradients of a size weigh about steps / 2 together
+                keep = cfg.carry * cfg.steps_for(i + 1) / 2
+                st.total, st.weight = st.total * (keep / st.weight), keep
             self._save()
         return self.best()
 
@@ -249,7 +257,105 @@ class CircuitSearch:
 
     def _load(self) -> None:
         d = torch.load(self.checkpoint, weights_only=True)
+        mine = {k: list(v) if isinstance(v, tuple) else v for k, v in asdict(self.cfg).items()}
+        other = {k: (d["config"].get(k), v) for k, v in mine.items() if d["config"].get(k) != v}
+        if other:
+            raise ValueError(f"{self.checkpoint} was written with other settings (then, now): {other}; use another file")
         d.pop("config")
         d["candidates"] = [Candidate(**c) for c in d["candidates"]]
         d["log"] = [tuple(x) for x in d["log"]]
         self.state = _State(**d)
+        epoch = (self.state.batch - 1) // len(self._order) * len(self._order) if self.state.batch else 0
+        if epoch:  # the grouping of the epoch we are in, not that of the first one
+            self._order = self._batch_order(torch.Generator().manual_seed(self.cfg.seed + epoch))
+
+
+# --------------------------------------------------------------------------------------------------
+# One call
+# --------------------------------------------------------------------------------------------------
+@dataclass
+class Circuit:
+    """A small set of edges that carries a behaviour.
+
+    ``faithfulness`` says how much of the model's logit difference is left when every other edge carries
+    the activation of the counterfactual prompt: 1 is all of it, 0 is none.
+    """
+
+    mask: Tensor  # [sources, destinations], names in ``layout``
+    effect: Tensor  # [sources, destinations] estimated loss of logit difference when only that edge is cut
+    layout: EdgeLayout
+    faithfulness: float
+    prompts: int  # how many prompts ``faithfulness`` was measured on
+    held_out: bool  # whether the search did not learn from those prompts
+
+    def __len__(self) -> int:
+        return int(self.mask.sum())
+
+    def edges(self, k: Optional[int] = None) -> list[dict]:
+        """Edges as ``{"source", "target", "effect"}``, the ones that matter most first."""
+        src, dst = self.mask.nonzero(as_tuple=True)
+        order = self.effect[src, dst].abs().argsort(descending=True)[:k]
+        names = self.layout.src_names, self.layout.dst_names
+        return [
+            {"source": names[0][s], "target": names[1][d], "effect": round(float(self.effect[s, d]), 4)}
+            for s, d in zip(src[order].tolist(), dst[order].tolist())
+        ]
+
+    def heads(self) -> Tensor:
+        """``[layer, head]``: the effects of the edges that leave each attention head, added up."""
+        out = (self.effect * self.mask).sum(1)
+        return torch.stack([out[self.layout.attn_src(l)] for l in range(self.layout.n_layers)])
+
+    def to_dot(self, k: int = 60) -> str:
+        """The ``k`` strongest edges as a Graphviz graph."""
+        lines = ["digraph circuit {", "  rankdir=BT; node [shape=box, style=rounded];"]
+        merged: dict[tuple[str, str], float] = {}
+        for e in self.edges(k):  # the query, key and value of a head become one arrow
+            pair = (e["source"], e["target"].partition("<")[0])
+            merged[pair] = merged.get(pair, 0.0) + e["effect"]
+        lines += [f'  "{a}" -> "{b}" [label="{v:+.2f}"];' for (a, b), v in merged.items()]
+        return "\n".join([*lines, "}"])
+
+    def to_html(self) -> str:
+        """A heatmap of :meth:`heads`."""
+        from .viz import heatmap
+
+        lay = self.layout
+        title = f"{len(self):,} edges, faithfulness {self.faithfulness:.2f}: effect of the edges that leave each head"
+        return heatmap(self.heads().tolist(), range(lay.n_layers), range(lay.n_heads), row_name="layer", column_name="head",
+                       title=title)  # fmt: skip
+
+    _repr_html_ = to_html
+
+    def __repr__(self) -> str:
+        share, kind = len(self) / self.layout.n_edges, "held-out" if self.held_out else "training"
+        lines = [f"Circuit: {len(self):,} of {self.layout.n_edges:,} edges ({share:.1%})"]
+        lines[0] += f", faithfulness {self.faithfulness:.2f} on {self.prompts} {kind} prompts"
+        lines += [f"  {e['source']:>8} -> {e['target']:<12} effect {e['effect']:+.3f}" for e in self.edges(8)]
+        return "\n".join(lines)
+
+
+def find_circuit(kernel: EdgeKernel, prompts: PairBatch, size: float = 0.01, objective: str = "match", steps: int = 50,
+                 seed: int = 0, progress: Optional[Callable[[str], None]] = None) -> Circuit:  # fmt: skip
+    """Search one circuit of at most ``size`` (a fraction) of all edges, by way of larger and larger cuts.
+
+    Every fourth prompt is held out to choose between circuits and to measure the result.
+    """
+    if not 0 < size < 1:
+        raise ValueError(f"size is a fraction of all edges between 0 and 1, not {size}")
+    if budget(kernel.layout, size) < 1:
+        raise ValueError(f"{size:g} of {kernel.layout.n_edges:,} edges is less than one edge")
+    n = len(prompts)
+    held_out = n >= 8
+    shuffled = torch.randperm(n, generator=torch.Generator().manual_seed(seed))
+    valid, train = (prompts.take(shuffled[: n // 4]), prompts.take(shuffled[n // 4 :])) if held_out else (prompts, prompts)
+    sizes = (*(p for p in reversed(FRACTIONS) if p > size), size)
+    config = SearchConfig(objective, sizes, steps, batch_size=min(16, len(train)), seed=seed)
+    search = CircuitSearch(kernel, train, valid, config, progress=progress)
+    mask = search.run()[size].to(kernel.device)
+    effect, count = kernel.empty_mask(), 0
+    for idx in kernel.micro_batches(prompts):
+        effect += kernel.value_and_grad(mask.to(kernel.dtype), prompts.take(idx).to(kernel.device))[1] * len(idx)
+        count += len(idx)
+    faithfulness = search.evaluate(mask, size).faithfulness
+    return Circuit(mask.cpu(), (effect / count).float().cpu(), kernel.layout, faithfulness, len(valid), held_out)

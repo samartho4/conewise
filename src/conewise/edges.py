@@ -30,13 +30,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from functools import cached_property
-from typing import Callable, NamedTuple, Optional, Sequence
+from typing import Callable, NamedTuple, Optional, Sequence, Union
 
 import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-__all__ = ["CompiledCircuit", "EdgeLayout", "EdgeKernel", "PairBatch", "UnsupportedArchitecture"]
+__all__ = ["CompiledCircuit", "EdgeLayout", "EdgeKernel", "PairBatch", "UnsupportedArchitecture", "fast_dtype"]
+
+
+def fast_dtype(device: Union[str, torch.device] = "cpu") -> torch.dtype:
+    """bfloat16 where the hardware multiplies it itself, otherwise float32: emulated bfloat16 is very slow."""
+    kind = torch.device(device).type
+    if kind == "cuda":
+        return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
+    checks = ("_is_amx_tile_supported", "_is_avx512_bf16_supported") if kind == "cpu" else ()
+    return torch.bfloat16 if any(getattr(torch.cpu, c, bool)() for c in checks) else torch.float32
 
 
 class UnsupportedArchitecture(ValueError):
@@ -404,6 +413,7 @@ class EdgeKernel:
             q, k = self._rotate(q, rope), self._rotate(k, rope)
         if prefix is not None:
             k, v = torch.cat((prefix[0], k), 2), torch.cat((prefix[1], v), 2)
+        if mask is not None:  # also without a prefix: shorter prompts have empty slots at the start of the window
             z = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
         else:
             z = F.scaled_dot_product_attention(q, k, v, is_causal=W > 1)

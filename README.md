@@ -70,7 +70,8 @@ m.screen(pair, "z", k=20)  # estimate everything, then measure the top 20 exactl
 ```
 
 Sites are `resid_pre`, `q`, `k`, `v`, `pattern`, `z`, `attn_out`, `mlp_act` and `mlp_out`. `pair` takes lists of
-prompts too. Every call returns a `Grid` with `.values`, `.effect()`, `.top()` and a heatmap in notebooks.
+prompts too. All of these return a `Grid` with `.values`, `.effect()`, `.top()` and a heatmap in notebooks, except
+`screen`, which returns a list of rows with the estimate and the exact effect.
 
 **Anything else** is a list of interventions. They can be combined freely, across layers and sites:
 
@@ -135,5 +136,9 @@ pytest            # about 5 minutes on two cores; -m "not slow" skips tests that
 ruff check . && ruff format --check .
 ```
 
-Apache-2.0 licensed. If you find a model where `m.verify()` does not return `"full"`, please open an issue
-with its name: that is a bug.
+Apache-2.0 licensed. [Compatibility](docs/compatibility.md) lists which model types run at full speed, which save less
+work, and which are refused with an error. Please open an issue with the name of the model if
+
+- a number differs from the one that `naive=True` gives by more than rounding,
+- `m.verify()` returns something slower than that page says, or
+- a decoder model that you need is refused, or fails with an error that does not explain itself.

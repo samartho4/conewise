@@ -26,10 +26,11 @@ from transformers import AutoConfig, AutoModelForCausalLM
 import conewise as cw
 from conewise import mib
 from conewise.circuits import CircuitSearch, SearchConfig
+from conewise.engine import Engine
 from conewise.plan import CostModel
 from conewise.sweep import execute
 
-from .models import _LLAMA_LIKE, CONFIGS, FAMILIES, VOCAB
+from .models import _LLAMA_LIKE, CONFIGS, FAMILIES, VOCAB, tiny
 
 HEAD_SITES = ("q", "k", "v", "pattern", "z")
 ALL_SITES = ("resid_pre", "q", "k", "v", "pattern", "z", "attn_out", "mlp_act", "mlp_out")
@@ -577,6 +578,22 @@ def test_half_precision_keeps_the_fast_path():
     except OSError as e:
         pytest.skip(f"needs the Hugging Face Hub: {e}")
     assert cw.Model(hf).verify() == "full"
+
+
+# BUG model.py `verify`: the tolerance for bfloat16 is 3% of the largest logit, more than the head edit it tests can move the
+# logits.  Replays that ignore every head edit pass as "full".
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_the_self_check_notices_ignored_head_edits_in_every_precision(dtype, monkeypatch):
+    replay = Engine.replay
+
+    def deaf(self, run, examples, entry, edits, start, stop):
+        return replay(self, run, examples, entry, lambda l, n: [e for e in edits(l, n) if e.site != "z"], start, stop)
+
+    hf = copy.deepcopy(tiny("llama")).to(dtype)
+    assert cw.Model(hf).verify() == "full"
+    monkeypatch.setattr(Engine, "replay", deaf)
+    with pytest.warns(UserWarning, match="full forward passes"):
+        assert cw.Model(hf).verify() == "none"
 
 
 # ---- circuits ------------------------------------------------------------------------------------

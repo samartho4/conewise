@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Optional, Sequence, Union
 
 import numpy as np
@@ -36,14 +36,17 @@ class Replace(Op):
 
     def __init__(self, source: Run, site: str, layer: int):
         self.value = source.activation(site, layer)
+        self.pattern = site == "pattern"  # as wide as the prompt, while a replay stops at the last position it needs
 
     def __call__(self, cur, examples, positions, units, window, cells):
-        v = self.value
+        v = self.value[..., : cur.shape[-1]] if self.pattern else self.value
         if positions is None:
             return v[examples, window] if units is None else v[examples, window, units]
         return v[examples, positions] if units is None else v[examples, positions, units]
 
     def changes(self, base, site, layer):
+        if type(self).__call__ is not Replace.__call__ and type(self).changes is Replace.changes:
+            return None  # a subclass that does something else may also change activations that are equal
         return (self.value != base.activation(site, layer)).any(-1)
 
 
@@ -57,7 +60,8 @@ class Constant(Op):
         v = self.value
         if isinstance(v, Tensor):
             v = v.to(cur.device, cur.dtype)
-            if units is not None and v.dim() >= 2:
+            one = cur.dim() - (2 if positions is None else 1)  # dimensions of one selected activation
+            if units is not None and v.dim() == one + 1:
                 v = v[units]
                 v = v[:, None] if positions is None else v
             return v.expand_as(cur)
@@ -88,7 +92,11 @@ class ProjectOut(Op):
 
 
 class Apply(Op):
-    """Any function of the current activation."""
+    """A function of the current activation.
+
+    ``fn`` gets many interventions and prompts at once, and only the positions that are recomputed, so it
+    must treat every vector (the last dimension) on its own.  It cannot, for example, take a mean over prompts.
+    """
 
     def __init__(self, fn: Callable[[Tensor], Tensor]):
         self.fn = fn
@@ -140,14 +148,18 @@ class Grid:
         base = self.base.mean()
         if self.target is None:
             return self.mean() - base
-        return (self.mean() - base) / (self.target.mean() - base)
+        gap = self.target.mean() - base
+        size = max(float(self.base.abs().max()), float(self.target.abs().max()), 1e-6)
+        if not abs(float(gap)) > 1e-5 * size:  # nothing to close: a share of it is not defined
+            return torch.full_like(self.mean(), float("nan"))
+        return (self.mean() - base) / gap
 
     def top(self, k: int = 10) -> list[dict]:
         """The ``k`` interventions with the largest absolute effect."""
         e = self.effect()
-        flat = torch.nan_to_num(e.flatten())
+        flat = e.flatten()
         out = []
-        for i in flat.abs().topk(min(k, flat.numel())).indices.tolist():
+        for i in flat.abs().nan_to_num(nan=-1.0).topk(min(k, flat.numel())).indices.tolist():
             idx = np.unravel_index(i, e.shape)
             out.append({name: labels[j] for (name, labels), j in zip(self.axes, idx)} | {"effect": round(flat[i].item(), 4)})
         return out
@@ -210,6 +222,9 @@ def execute(
         z = engine.logits(final_at_read, None if tokens is None else tokens[ex])
         return metric.fn(z if z.dtype == torch.float64 else z.float(), ex)
 
+    if int(read.min()) < 0 or int(read.max()) >= T:
+        raise ValueError(f"read positions must be between 0 and {T - 1}, got {read.tolist()}")
+    cells = [[_checked(d, L, T) for d in ds] for ds in cells]
     base_value = evaluate(base.resid[L][allex, read], allex)
     lines = [(c, d) for c, ds in enumerate(cells) for d in ds]
     values = base_value[None].repeat(len(cells), 1)
@@ -230,8 +245,6 @@ def execute(
     dead_any = np.zeros((len(cells), B), dtype=bool)
     memo: dict = {}
     for c, d in lines:
-        if d.site not in SITES:
-            raise ValueError(f"unknown site {d.site!r}; choose one of {SITES}")
         first = _first_change(d, base, memo, B, T)  # [B], T where nothing changes
         # After the last attention layer, only the read position itself matters.
         reaches = first <= read_np
@@ -264,19 +277,42 @@ def execute(
             rows_of[int(u)] = chunk
         examples = torch.as_tensor(re, device=dev)
 
-        def edits(layer: int, n: int, rows_of=rows_of, re=re):
+        def edits(layer: int, n: int, rows_of=rows_of, re=re, batch=batch):
             groups: dict = {}
+            nth: dict = {}  # edits of one cell at one site must run in the order given
             for c, d in by_layer.get(layer, ()):
                 rows = rows_of.get(c)
-                if rows is not None:
-                    key = (d.site, id(d.op), d.pos is None, d.unit is None)
-                    groups.setdefault(key, []).append((c, d, rows))
-            return [_merge(g, re, dev) for g in groups.values()]
+                if rows is None:
+                    continue
+                nth[c, d.site] = k = nth.get((c, d.site), -1) + 1
+                rows = rows[rows < n]  # the others join the batch at a later layer
+                if len(rows):
+                    groups.setdefault((k, d.site, id(d.op), d.pos is None, d.unit is None), []).append((c, d, rows))
+            merged = [_merge(groups[key], re, dev, batch.start, batch.stop) for key in sorted(groups, key=lambda key: key[0])]
+            return [e for e in merged if len(e.rows)]
 
         final = engine.replay(base, examples, torch.as_tensor(plan.row_entry[batch.rows]), edits, batch.start, batch.stop)
         at_read = final[torch.arange(len(examples), device=dev), read[examples] - batch.start]
         values[torch.as_tensor(rc, device=dev), examples] = evaluate(at_read, examples)
     return values, base_value, plan
+
+
+def _checked(d: Do, n_layers: int, T: Optional[int] = None) -> Do:
+    """Refuse interventions on something that does not exist; count negative integer positions from the end."""
+    if d.site not in SITES:
+        raise ValueError(f"unknown site {d.site!r}; choose one of {SITES}")
+    last = n_layers if d.site == "resid_pre" and T is not None else n_layers - 1
+    if not 0 <= d.layer <= last:
+        raise ValueError(f"layer {d.layer} of site {d.site!r} does not exist; layers go from 0 to {last}")
+    if T is not None and d.pos is not None:
+        if isinstance(d.pos, Tensor):  # per example; negative means "not in this example"
+            if int(d.pos.max()) >= T:
+                raise ValueError(f"position {int(d.pos.max())} is past the end of prompts with {T} tokens")
+        elif not -T <= d.pos < T:
+            raise ValueError(f"position {d.pos} is outside prompts with {T} tokens")
+        elif d.pos < 0:
+            return replace(d, pos=d.pos + T)
+    return d
 
 
 def _first_change(d: Do, base: Run, memo: dict, B: int, T: int) -> np.ndarray:
@@ -310,7 +346,7 @@ def _edit(d: Do, cell: int, rows: Tensor, examples: Tensor) -> Edit:
     return Edit(d.site, d.layer, rows, examples, pos, unit, lambda cur, ex, p, u, w: d.op(cur, ex, p, u, w, cells))
 
 
-def _merge(group: list, examples: np.ndarray, dev) -> Edit:
+def _merge(group: list, examples: np.ndarray, dev, start: int, stop: int) -> Edit:
     """Edits that share site, layer and operation become one indexed update."""
     d0 = group[0][1]
     rows = np.concatenate([r for _, _, r in group])
@@ -322,7 +358,7 @@ def _merge(group: list, examples: np.ndarray, dev) -> Edit:
         index["pos"] = np.concatenate(
             [d.pos.cpu().numpy()[examples[r]] if isinstance(d.pos, Tensor) else np.full(len(r), d.pos) for _, d, r in group]
         )
-        keep = index["pos"] >= 0
+        keep = (index["pos"] >= start) & (index["pos"] < stop)  # outside the replayed positions nothing changes
         if not keep.all():
             index = {k: v[keep] for k, v in index.items()}
     t = {k: torch.as_tensor(v, device=dev) for k, v in index.items()}

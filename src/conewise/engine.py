@@ -21,7 +21,7 @@ from transformers.integrations.sdpa_attention import sdpa_attention_forward
 from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, sdpa_mask
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
-from ._layout import Layout, _text_config
+from ._layout import Layout, LayoutError, _text_config
 from ._names import HEAD_SITES, SITES
 
 __all__ = ["HEAD_SITES", "SITES", "Edit", "Engine", "Run", "Tap"]
@@ -60,6 +60,7 @@ class Tap:
     edits: dict = field(default_factory=dict)  # (site, layer) -> [Edit]
     offset: int = 0  # absolute position of the first position in the running batch
     store: dict = field(default_factory=dict)  # (site, layer) -> Tensor
+    engine: object = None
 
     def wants(self, site: str, layer: int) -> bool:
         return (site, layer) in self.edits or (site in self.record and (self.layers is None or layer in self.layers))
@@ -72,7 +73,9 @@ class Tap:
         if site in self.record and (self.layers is None or layer in self.layers):
             if self.keep_grad and x.requires_grad:
                 x.retain_grad()
-            self.store[site, layer] = x if self.keep_grad else x.detach()
+            self.store[site, layer] = x if self.keep_grad else x.detach().clone()
+            if self.keep_grad:
+                x = x.clone()  # some models go on to update their activations in place
         return x
 
 
@@ -127,9 +130,13 @@ def _explicit_attention(tap, layer, module, q, k, v, mask, scaling, softcap=None
     if mask is None:
         nq, nk = scores.shape[-2:]
         mask = torch.ones(nq, nk, dtype=torch.bool, device=q.device).tril(nk - nq)
-    scores = scores.masked_fill(~mask, float("-inf")) if mask.dtype == torch.bool else scores + mask
+    # Not -inf: a padding token may be allowed to look at nothing, and its NaN would spread to real tokens.
+    lowest = torch.finfo(scores.dtype).min
+    scores = scores.masked_fill(~mask, lowest) if mask.dtype == torch.bool else scores + mask
     pattern = scores.softmax(-1, dtype=torch.float32).to(q.dtype)
     pattern = tap.visit("pattern", layer, pattern.transpose(1, 2)).transpose(1, 2)
+    if ("pattern", layer) in tap.edits:
+        pattern = pattern.masked_fill(~mask if mask.dtype == torch.bool else mask <= lowest / 2, 0.0)
     return torch.matmul(pattern, v).transpose(1, 2).contiguous()
 
 
@@ -196,11 +203,11 @@ class Engine:
         self.hf = hf_model
         self.layout = Layout.detect(hf_model)
         self.config = _text_config(hf_model.config)
-        self._handles: list = []
+        self._lock = threading.RLock()  # hooks and the attention setting belong to the model, not to a thread
 
     @property
     def device(self) -> torch.device:
-        return self.layout.final_norm.weight.device
+        return self.layout.lm_head.weight.device  # some final norms have no weight (OLMo)
 
     # ---- contexts ------------------------------------------------------------------------------
     @contextlib.contextmanager
@@ -208,7 +215,6 @@ class Engine:
         """Route every attention call and module boundary through ``tap``."""
         lay = self.layout
         configs = {id(c): c for c in (self.config, *(getattr(lay.attn(l), "config", None) for l in range(lay.n_layers))) if c}
-        saved = [(c, c._attn_implementation) for c in configs.values()]
         handles = []
 
         def on_output(site, layer):
@@ -226,6 +232,11 @@ class Engine:
             return hook
 
         previous = _state.tap
+        if previous is not None and previous.engine is self:
+            raise RuntimeError("this model is inside intervene(); leave the block before you run, sweep or intervene again")
+        tap.engine = self
+        self._lock.acquire()
+        saved = [(c, c._attn_implementation) for c in configs.values()]
         try:
             for c, _ in saved:
                 c._attn_implementation = _IMPL
@@ -244,10 +255,15 @@ class Engine:
                 h.remove()
             for c, impl in saved:
                 c._attn_implementation = impl
+            self._lock.release()
 
     # ---- full forward --------------------------------------------------------------------------
-    def run(self, input_ids: Tensor, record=(), attention_mask: Optional[Tensor] = None, layers=None, keep_grad=False) -> Run:
+    def run(self, *args, **kwargs) -> Run:
         """Full forward pass that records the residual stream, keys, values and ``record`` sites."""
+        with self._lock:
+            return self._run(*args, **kwargs)
+
+    def _run(self, input_ids: Tensor, record=(), attention_mask: Optional[Tensor] = None, layers=None, keep_grad=False) -> Run:
         lay = self.layout
         tap = Tap(record=frozenset(record) | {"k", "v"}, keep_grad=keep_grad)
         resid: list = [None] * (lay.n_layers + 1)
@@ -279,6 +295,12 @@ class Engine:
         finally:
             for h in handles:
                 h.remove()
+        silent = [l for l in range(lay.n_layers) if ("k", l) not in tap.store]
+        if silent:
+            raise LayoutError(
+                f"{type(self.hf).__name__}: the attention of layer {silent[0]} does not go through the attention "
+                "interface of transformers, so conewise cannot see it"
+            )
         keys = [tap.store["k", l].transpose(1, 2) for l in range(lay.n_layers)]
         values = [tap.store["v", l].transpose(1, 2) for l in range(lay.n_layers)]
         return Run(input_ids, resid, layer_args, keys, values, tap.store)
@@ -361,6 +383,10 @@ class Engine:
 
     def forward_with(self, input_ids: Tensor, edits: list, attention_mask: Optional[Tensor] = None) -> Tensor:
         """Reference path: a complete forward pass with edits applied, ``[B, T, d]`` before the final norm."""
+        with self._lock:
+            return self._forward_with(input_ids, edits, attention_mask)
+
+    def _forward_with(self, input_ids: Tensor, edits: list, attention_mask: Optional[Tensor] = None) -> Tensor:
         lay = self.layout
         tap = Tap()
         for e in edits:

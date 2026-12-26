@@ -60,8 +60,9 @@ def _search(args: argparse.Namespace) -> Outcome:
 
     from . import mib
     from .circuits import CircuitSearch, SearchConfig
+    from .edges import fast_dtype
 
-    kernel, tokenizer = _load(args, torch.float32 if args.full_precision else torch.bfloat16)
+    kernel, tokenizer = _load(args, torch.float32 if args.full_precision else fast_dtype(args.device))
     train, valid = (mib.load_pairs(args.task, split, tokenizer) for split in ("train", "validation"))
     steps = args.steps[0] if len(args.steps) == 1 else args.steps
     if not isinstance(steps, int) and len(steps) != len(mib.FRACTIONS):
@@ -98,7 +99,11 @@ def add_parser(commands: Any) -> None:
     p.add_argument("circuits", help="folder with <size>_edges.pt files")
     p.add_argument("--split", choices=("train", "validation", "test"), default="test")
     p.add_argument("--limit", type=int, help="use only the first prompts")
-    p.add_argument("--fast", action="store_true", help="bfloat16 matrix products: quicker, off by about 0.001")
+    p.add_argument(
+        "--fast",
+        action="store_true",
+        help="bfloat16 matrix products: off by about 0.001, and quicker if the processor has them",
+    )
     p = action("search", _search, "search circuits of all nine sizes")
     p.add_argument("--objective", choices=("maximise", "match"), default="match", help="maximise: CPR; match: CMD (default)")
     p.add_argument("--out", required=True, help="folder for the circuits")
@@ -106,4 +111,4 @@ def add_parser(commands: Any) -> None:
     p.add_argument("--batch-size", type=int, default=16)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--checkpoint", help="file to save progress in; run the same command again to resume")
-    p.add_argument("--full-precision", action="store_true", help="float32 instead of bfloat16 matrix products")
+    p.add_argument("--full-precision", action="store_true", help="float32 matrix products, also where bfloat16 is quicker")

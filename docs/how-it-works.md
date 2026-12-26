@@ -52,16 +52,21 @@ extra positions costs less than launching another set of layer calls. `Plan.expl
 
 ### It checks itself
 
-The first sweep on a model compares a few replays with complete forward passes on random prompts. If they
-disagree, conewise turns off position reuse, then layer reuse, and says so. It would rather be slow than
-wrong. `Model.verify()` runs the check by hand, and every sweep accepts `naive=True` to run the slow path.
+Before its first answer about a model, conewise compares a few replays with complete forward passes on random
+prompts. If they disagree, it turns off position reuse, then layer reuse, and it warns if nothing can be reused.
+It would rather be slow than wrong. `Model.verify()` runs the check by hand and returns what is reused, and
+every sweep accepts `naive=True` to run the slow path.
 
 ## 2. Reaching inside attention without adapters
 
 Current versions of transformers route the attention of nearly every model through one pluggable function.
 conewise registers its own. That gives it the queries, keys, values, attention pattern and per-head output
-of any architecture, with no table of module names to maintain. Attention patterns are only materialised
+of all these models, with no table of module names to maintain. Attention patterns are only materialised
 when an intervention needs them; otherwise the fast built-in attention runs.
+
+Two kinds of models are refused with an error: those with attention code of their own, such as BLOOM, and those
+whose attention does something that the built-in function cannot, such as gpt-oss with its attention sinks.
+[Compatibility](compatibility.md) lists every model type that was tried.
 
 ## 3. Circuits: the edge kernel
 
@@ -75,8 +80,11 @@ counterfactual run if it is not. GPT-2 small has 32,491 such edges, Qwen2.5-0.5B
    activation is the same in both runs, whatever the circuit is. Those positions only contribute fixed keys
    and values. For the IOI task about 6 of 17 positions remain.
 2. **Differences.** With `D[source] = activation - counterfactual activation`, mixing the inputs of a whole
-   layer is one matrix product, `M.T @ D`. Working in differences also makes reduced precision harmless: the
-   error is relative to the effect, not to the much larger activation it is part of.
+   layer is one matrix product, `M.T @ D`. Working in differences also limits what reduced precision costs,
+   because most of the error is relative to the effect and not to the much larger activation it is part of. With
+   bfloat16 products on GPT-2 (24 IOI prompts), the effects of circuits were off by less than 2% of the largest
+   effect. The counterfactual run is rounded too, which moves single logit differences by up to 0.07. So search
+   in bfloat16, and report numbers in float32.
 3. **A hand-written reverse pass.** Attention and MLP share the form `norm -> linear -> f -> linear`. Autograd
    only handles the small nonlinear core `f`. The gradient with respect to all edges costs about two extra
    matrix products per layer.

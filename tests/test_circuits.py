@@ -97,3 +97,50 @@ def test_bad_settings_are_refused(problem):
     k, train, valid = problem
     with pytest.raises(ValueError, match="large to small"):
         CircuitSearch(k, train, valid, SearchConfig(sizes=(0.1, 0.5)))
+
+
+@pytest.fixture(scope="module")
+def pair():
+    """A tiny model and prompts as a user would build them."""
+    m = cw.Model(tiny("gpt2"))
+    g = torch.Generator().manual_seed(5)
+    clean = torch.randint(3, 97, (32, 8), generator=g)
+    corrupt = clean.clone()
+    corrupt[:, 3] = torch.randint(3, 97, (32,), generator=g)
+    return m, m.pair(clean, corrupt, torch.randint(3, 50, (32,), generator=g), torch.randint(50, 97, (32,), generator=g))
+
+
+def test_a_circuit_in_one_call(pair):
+    m, p = pair
+    lines = []
+    c = m.circuit(p, 0.1, steps=20, progress=lines.append)
+    lay = c.layout
+    assert 0 < len(c) <= budget(lay, 0.1) and c.held_out and c.prompts == 8 and lines
+    edges = c.edges()
+    assert len(edges) == len(c) and len(c.edges(3)) == 3
+    assert [abs(e["effect"]) for e in edges] == sorted((abs(e["effect"]) for e in edges), reverse=True)
+    for e in edges:
+        assert c.mask[lay.src_names.index(e["source"]), lay.dst_names.index(e["target"])]
+    assert c.heads().shape == (m.n_layers, m.n_heads)
+    assert f"{len(c):,} of {lay.n_edges:,} edges" in repr(c) and "held-out" in repr(c)
+    assert "digraph" in c.to_dot() and "<table" in c.to_html()
+
+
+def test_the_faithfulness_of_a_circuit_can_be_checked_by_hand(pair):
+    m, p = pair
+    c = m.circuit(p.__class__(p.clean[:6], p.corrupt[:6], p.read[:6], cw.logit_diff(*p.metric.tokens[:6].T)), 0.2, steps=20)
+    assert not c.held_out and c.prompts == 6  # too few prompts to hold some out
+    k = cw.EdgeKernel.from_hf(m.hf)
+    b = cw.PairBatch(p.clean[:6], p.corrupt[:6], p.read[:6], p.metric.tokens[:6])
+    full, empty, mine = (k.score(x, b).mean() for x in (k.full_mask(), k.empty_mask(), c.mask))
+    assert float((mine - empty) / (full - empty)) == pytest.approx(c.faithfulness, abs=0.02)
+
+
+def test_circuit_refuses_what_it_cannot_do(pair):
+    m, p = pair
+    with pytest.raises(ValueError, match="logit difference"):
+        m.circuit(cw.Pair(p.clean, p.corrupt, p.read, cw.prob(p.clean[:, 0])))
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        m.circuit(p, 5)
+    with pytest.raises(ValueError, match="less than one edge"):
+        m.circuit(p, 1e-6)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import warnings
 from dataclasses import dataclass
-from typing import Optional, Sequence, Union
+from typing import TYPE_CHECKING, Optional, Sequence, Union
 
 import numpy as np
 import torch
@@ -13,8 +13,11 @@ from torch import Tensor
 
 from .engine import HEAD_SITES, SITES, Edit, Engine, Run
 from .metrics import Metric, logit_diff
-from .plan import Plan
-from .sweep import Add, Constant, Do, Grid, Op, Replace, execute
+from .plan import CostModel, Plan
+from .sweep import Add, Constant, Do, Grid, Op, Replace, _checked, execute
+
+if TYPE_CHECKING:
+    from .circuits import Circuit
 
 Text = Union[str, Sequence[str]]
 
@@ -55,6 +58,7 @@ class Model:
         self.n_layers, self.n_heads = self.engine.layout.n_layers, self.engine.layout.n_heads
         self.d_model = self.engine.layout.d_model
         self._reuse: Optional[str] = None  # decided by verify(): "full", "layers" or "none"
+        self._kernel = None  # the copy of the weights that circuit() works with
 
     # ---- inputs --------------------------------------------------------------------------------
     @property
@@ -103,7 +107,12 @@ class Model:
         if metric is None:
             if answer is None or foil is None:
                 raise ValueError("give an answer and a foil, or a metric")
-            ids = [x if isinstance(x, Tensor) else self.token(x, len(a)) for x in (answer, foil)]
+            ids = [
+                self.token(x, len(a))
+                if isinstance(x, str) or (isinstance(x, (list, tuple)) and isinstance(x[0], str))
+                else torch.as_tensor(x)
+                for x in (answer, foil)
+            ]
             metric = logit_diff(*(i.view(-1).expand(len(a)) for i in ids))
         mask = None
         if int(la.min()) != int(la.max()):
@@ -124,7 +133,12 @@ class Model:
         unknown = set(sites) - set(SITES)
         if unknown:
             raise ValueError(f"unknown sites {sorted(unknown)}; choose from {SITES}")
+        self._check()
         return self.engine.run(tokens.to(self.device), [s for s in sites if s != "resid_pre"], mask)
+
+    def _check(self) -> None:
+        if self._reuse is None:
+            self.verify()
 
     def verify(self, tolerance: float = 1e-3) -> str:
         """Compare replays with full forward passes on this model and keep the fastest mode that agrees.
@@ -138,28 +152,46 @@ class Model:
         other = ids.clone()
         other[:, 3] = torch.randint(0, vocab, (2,), generator=g).to(self.device)
         metric = Metric("mean", lambda z, _: z[:, 0], torch.tensor([[1], [2]]))
-        base = self.run(ids, ("z", "mlp_out") if self.engine.layout.mlp_name else ("z",))
-        src = self.run(other, ("z", "mlp_out") if self.engine.layout.mlp_name else ("z",))
-        mid = self.n_layers // 2
-        cells = [
-            [Do("resid_pre", 0, Replace(src, "resid_pre", 0), pos=3)],
-            [Do("resid_pre", mid, Replace(src, "resid_pre", mid), pos=3)],
-            [Do("z", mid, Replace(src, "z", mid), unit=0)],
-        ]
-        read = torch.full((2,), 6)
-        want, base_want, _ = execute(self.engine, base, cells, metric, read, naive=True)
+        tolerance = max(tolerance, 4 * torch.finfo(self.engine.layout.lm_head.weight.dtype).eps)  # rounding of the model itself
         with torch.no_grad():
+            base, src = self.engine.run(ids, ("z",)), self.engine.run(other, ("z",))
             direct = self.hf(input_ids=ids, use_cache=False).logits[:, -1].float()
-        scale = max(1.0, float(direct.abs().max()))
-        if (direct[[0, 1], [1, 2]] - base_want).abs().max() > tolerance * scale:
-            raise RuntimeError("the readout does not reproduce this model's logits; please report the architecture")
-        for mode in ("full", "layers"):
+            last, some = base.resid[self.n_layers][:, -1], torch.arange(min(vocab, 256), device=self.device).expand(2, -1)
+            ours = self.engine.logits(last), self.engine.logits(last, some)  # all tokens, and the shortcut for single ones
+        limit = tolerance * max(1.0, float(direct.abs().max()))
+        if not all((direct[:, : z.shape[1]] - z.float()).abs().max() <= limit for z in ours):
+            raise RuntimeError(
+                f"conewise does not reproduce the logits of {type(self.hf).__name__} with attention "
+                f"{self.hf.config._attn_implementation!r}: it has a special attention or readout that is not supported"
+            )
+
+        def edit(site: str, layer: int, stretch: int, **where) -> list[Do]:
+            """Move an activation ``stretch`` times as far as the other prompt would."""
+            op, here = Replace(src, site, layer), base.activation(site, layer)
+            op.value = here + stretch * (op.value - here)
+            return [Do(site, layer, op, **where)]
+
+        read, mid = torch.full((2,), 6), self.n_layers // 2
+        for stretch in (1, 4, 16, 64, 256):  # an edit whose effect is within the tolerance would test nothing
+            cells = [
+                edit("resid_pre", 0, stretch, pos=3),
+                edit("resid_pre", mid, stretch, pos=3),
+                edit("z", mid, stretch, unit=0),
+            ]
+            want, base_want, _ = execute(self.engine, base, cells, metric, read, naive=True)
+            if (want - base_want).abs().amax(1).min() > 4 * limit:
+                break
+        early, early_base, _ = execute(self.engine, base, cells[:1], metric, torch.full((2,), 2), naive=True)
+        causal = (early - early_base).abs().max() <= limit  # does position 2 see an edit at position 3?
+        for mode in ("full", "layers") if causal else ():
             try:
-                got, _, _ = execute(self.engine, base, cells, metric, read, reuse_positions=mode == "full")
-                if (got - want).abs().max() <= tolerance * scale:
+                got, _, _ = execute(
+                    self.engine, base, cells, metric, read, reuse_positions=mode == "full", cost=CostModel(0.0, 10**9)
+                )
+                if (got - want).abs().max() <= limit:
                     self._reuse = mode
                     return mode
-            except (RuntimeError, IndexError, TypeError, ValueError):
+            except Exception:  # whatever goes wrong inside an unknown architecture, full passes still work
                 pass
         warnings.warn(
             "replays do not match full forward passes for this architecture; falling back to full passes", stacklevel=2
@@ -169,8 +201,7 @@ class Model:
 
     def sweep(self, base: Run, cells: Sequence[Sequence[Do]], metric: Metric, read: Tensor, mask=None, naive=False):
         """Evaluate arbitrary interventions.  ``cells[i]`` is a list of :class:`Do` applied together."""
-        if self._reuse is None and not naive:
-            self.verify()
+        self._check()
         mode = "none" if naive else self._reuse
         return execute(self.engine, base, cells, metric, read, naive=mode == "none", reuse_positions=mode == "full",
                        attention_mask=mask)  # fmt: skip
@@ -255,6 +286,7 @@ class Model:
         layers = list(range(self.n_layers)) if layers is None else list(layers)
         ex = torch.arange(len(pair), device=self.device)
         tok = None if pair.metric.tokens is None else pair.metric.tokens.to(self.device)
+        keep_last = not head_site and units is not None  # the last axis is the unit
         frozen = [p for p in self.hf.parameters() if p.requires_grad]
         first = self.engine.layout.layers[0]
 
@@ -263,23 +295,25 @@ class Model:
             x = x.detach().requires_grad_(True)
             return ((x, *args[1:]), kwargs) if args else (args, {**kwargs, "hidden_states": x})
 
-        for p in frozen:
-            p.requires_grad_(False)
-        handle = first.register_forward_pre_hook(need_grad, with_kwargs=True)
-        try:
-            with torch.enable_grad():
-                base = self.engine.run(base_ids, [site] if site != "resid_pre" else [], pair.mask, keep_grad=True)
-                z = self.engine.logits(base.resid[self.n_layers][ex, pair.read], tok)
-                value = pair.metric.fn(z if z.dtype == torch.float64 else z.float(), ex)
-                value.sum().backward()
-        finally:
-            handle.remove()
+        with self.engine._lock:
             for p in frozen:
-                p.requires_grad_(True)
+                p.requires_grad_(False)
+            handle = first.register_forward_pre_hook(need_grad, with_kwargs=True)
+            try:
+                with torch.enable_grad():
+                    base = self.engine.run(base_ids, [site] if site != "resid_pre" else [], pair.mask, keep_grad=True)
+                    z = self.engine.logits(base.resid[self.n_layers][ex, pair.read], tok)
+                    value = pair.metric.fn(z if z.dtype == torch.float64 else z.float(), ex)
+                    value.sum().backward()
+            finally:
+                handle.remove()
+                for p in frozen:
+                    p.requires_grad_(True)
         est = []
         for l in layers:
             a = base.activation(site, l)
-            est.append(((src.activation(site, l) - a.detach()) * a.grad).float().sum(-1))  # [B, T] or [B, T, units]
+            part = ((src.activation(site, l) - a.detach()) * a.grad).float()
+            est.append(part if keep_last else part.sum(-1))  # [B, T] or [B, T, units]
         e = torch.stack(est)  # [layers, B, T, (units)]
         axes = [("layer", layers)]
         if units is None and e.dim() == 4:
@@ -315,11 +349,30 @@ class Model:
             [Do(site, r["layer"], ops[r["layer"]], unit=r.get("head", r.get("unit")), pos=r.get("position"))] for r in rows
         ]
         values, base_value, _ = self.sweep(base, cells, pair.metric, pair.read, pair.mask)
-        gap = est.target.mean() - base_value.mean()
-        for r, v in zip(rows, values.mean(-1)):
+        exact = Grid(values, [("row", list(range(len(rows))))], base_value, est.target, site, est.plan).effect()
+        for r, v in zip(rows, exact.tolist()):
             r["estimate"] = r.pop("effect")
-            r["effect"] = round(float((v - base_value.mean()) / gap), 4)
+            r["effect"] = round(v, 4)
         return sorted(rows, key=lambda r: -abs(r["effect"]))
+
+    def circuit(self, pair: Pair, size: float = 0.01, objective: str = "match", *, steps: int = 50, seed: int = 0,
+                progress=None) -> "Circuit":  # fmt: skip
+        """Find a small set of edges that carries a behaviour.  ``size`` is the share of all edges it may use.
+
+        ``pair`` should hold a few dozen prompts or more.  ``objective="match"`` looks for a circuit with the
+        logit difference of the model, ``"maximise"`` for the one with the largest.  More ``steps`` give better
+        circuits.  ``progress=print`` shows how far it is.  The search works on a copy of the weights, which is
+        kept for the next call.
+        """
+        from .circuits import find_circuit
+        from .edges import EdgeKernel, PairBatch, fast_dtype
+
+        if pair.metric.name != "logit_diff":
+            raise ValueError("circuits are searched for a logit difference; build the pair with an answer and a foil")
+        if self._kernel is None:
+            self._kernel = EdgeKernel.from_hf(self.hf, fast_dtype(self.device))
+        prompts = PairBatch(pair.clean.cpu(), pair.corrupt.cpu(), pair.read.cpu(), pair.metric.tokens.cpu())
+        return find_circuit(self._kernel, prompts, size, objective, steps, seed, progress)
 
     def _grid(self, site, base, src, ops, pair, layers, positions, units, naive) -> Grid:
         T = base.shape[1]
@@ -353,8 +406,10 @@ class Model:
         """
         from .engine import Tap
 
+        self._check()
         tap = Tap()
         for d in interventions:
+            d = _checked(d, self.n_layers)
             if d.pos is not None:
                 raise ValueError("intervene() applies to every position; use sweep() for single positions")
             tap.edits.setdefault((d.site, d.layer), []).append(_Everywhere(d))
@@ -368,15 +423,15 @@ class Model:
 
             return hook
 
-        try:
-            for l in range(self.n_layers):
-                if tap.wants("resid_pre", l):
-                    handles.append(lay.layers[l].register_forward_pre_hook(pre(l), with_kwargs=True))
-            with self.engine.tapped(tap):
+        with self.engine.tapped(tap):
+            try:
+                for l in range(self.n_layers):
+                    if tap.wants("resid_pre", l):
+                        handles.append(lay.layers[l].register_forward_pre_hook(pre(l), with_kwargs=True))
                 yield self
-        finally:
-            for h in handles:
-                h.remove()
+            finally:
+                for h in handles:
+                    h.remove()
 
 
 class _Everywhere(Edit):
@@ -388,6 +443,11 @@ class _Everywhere(Edit):
 
     def apply(self, x: Tensor) -> Tensor:
         n = x.shape[0]
+        if isinstance(self.d.op, Replace) and (n, x.shape[1]) != tuple(self.d.op.value.shape[:2]):
+            raise ValueError(
+                "Replace() holds the activations of one set of prompts; it cannot be used on other tokens "
+                "(for example while generating)"
+            )
         rows = torch.arange(n, device=x.device)
         units = None if self.d.unit is None else torch.full_like(rows, self.d.unit)
         sel = (rows, slice(None)) if units is None else (rows, slice(None), units)
