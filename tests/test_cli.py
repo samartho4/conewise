@@ -16,8 +16,7 @@ from conewise.cli import _parser, main
 
 from .test_capsule import EXPERIMENT, save_tiny
 from .test_mcp import CLEAN, CORRUPT, ENV
-
-linux = pytest.mark.skipif(sys.platform != "linux", reason="the sandbox needs Linux")
+from .test_sandbox import can_confine
 
 
 @pytest.fixture(scope="module")
@@ -84,7 +83,7 @@ def test_wrong_usage(folder, wrong, capsys):
 
 
 # ---- sandbox ---------------------------------------------------------------------------------------
-@linux
+@can_confine
 def test_box(run, folder, tmp_path):
     (tmp_path / "a.py").write_text("print('layers', m.n_layers)\nopen('kept.txt', 'w').write('1')\nresult = [1, 2]\nm = None")
     (tmp_path / "b.py").write_text("print(m.n_heads)\nraise SystemExit('stop')")
@@ -95,7 +94,7 @@ def test_box(run, folder, tmp_path):
     assert "stop" in err and re.search(r"a\.py: ok, started in \d+ ms", err) and "b.py: error" in err
 
 
-@linux
+@can_confine
 def test_box_reads_stdin(run, monkeypatch, tmp_path):
     monkeypatch.setattr("sys.stdin", (tmp_path / "in.py").open("w+"))
     sys.stdin.write("result = 6 * 7")
@@ -104,7 +103,6 @@ def test_box_reads_stdin(run, monkeypatch, tmp_path):
     assert data["ok"] and data["runs"][0]["value"] == 42 and data["runs"][0]["isolation"]["network"]
 
 
-@linux
 def test_doctor(run):
     data, _ = run("doctor", "--json")
     assert data["versions"]["conewise"] == cw.__version__ and data["cpu"]["count"] >= 1 and "cpu" in data["devices"]

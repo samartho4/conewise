@@ -47,6 +47,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional, Union
 
+try:
+    import fcntl
+    import resource
+except ImportError:  # Windows, which has no fork() either
+    fcntl = resource = None
+
 # This file is also the program of the server process.  It must not import torch before the environment is
 # set and should start fast, so it imports nothing else from this package.
 
@@ -187,8 +193,6 @@ def _enter_namespaces() -> None:
 
 
 def _loopback_up() -> None:
-    import fcntl
-
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         fcntl.ioctl(s, 0x8914, struct.pack("16sh", b"lo", 1))  # SIOCSIFFLAGS, IFF_UP
 
@@ -341,8 +345,6 @@ def open_doors(isolation: dict) -> list[str]:
 
 
 def _limit_resources(job: dict, namespaces: bool) -> None:
-    import resource
-
     limits, mb = job["limits"], 1 << 20
     memory, spare = limits["memory_mb"] * mb, 64 * mb
     wanted = {
@@ -377,8 +379,6 @@ def _disconnect(keep: int) -> None:
 
     Closing them would free their numbers, and an old file object could then close a file of the code.
     """
-    import fcntl
-
     nothing = os.open(os.devnull, os.O_RDONLY)
     for fd in map(int, os.listdir("/dev/fd")):
         try:
@@ -430,8 +430,6 @@ def _execute(code: str, scope: dict) -> str:
             print(e.code, file=sys.stderr)
         return "error"
     except BaseException as e:
-        import resource
-
         hard = resource.getrlimit(resource.RLIMIT_DATA)[1]
         resource.setrlimit(resource.RLIMIT_DATA, (hard, hard))  # room to print the traceback
         traceback.print_exception(type(e), e, e.__traceback__.tb_next)

@@ -98,7 +98,7 @@ with WarmSandbox("import conewise as cw; m = cw.load('openai-community/gpt2')", 
     print(r.value, r.exit, r.startup_ms, r.isolation)
 ```
 
-With GPT-2 on our two-core test machine, which was busy with other work, a new Python process took 3 to 5 seconds until the model was ready. A run in the sandbox started in about 14 milliseconds.
+With GPT-2 on our two-core test machine, which was busy with other work, a new Python process took 3 to 6 seconds until the model was ready. A run in the sandbox started in about 20 milliseconds (median of 40 runs; the fastest took 12).
 
 **What it contains.** It is made for the mistakes of an agent:
 

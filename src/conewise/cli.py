@@ -20,12 +20,11 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Optional, Union
 
-import torch
-
 from . import __version__, capsule
-from .engine import HEAD_SITES, SITES
-from .mcp import Session, ToolError, grid_data, grid_table, serve
+from ._names import HEAD_SITES, SITES, ToolError
 from .sandbox import Limits, SandboxError, WarmSandbox, plain_data, probe
+
+# torch and transformers take seconds to import, so commands import what needs them when they run.
 
 Outcome = tuple[int, Any, str]  # exit status, data for --json, text
 
@@ -34,6 +33,8 @@ Outcome = tuple[int, Any, str]  # exit status, data for --json, text
 # Commands
 # --------------------------------------------------------------------------------------------------
 def _sweep(args: argparse.Namespace) -> Outcome:
+    from .mcp import Session, grid_data, grid_table
+
     if args.heads and args.site not in HEAD_SITES:
         raise ValueError(f"--heads needs a site with heads: {', '.join(HEAD_SITES)}")
     with tempfile.TemporaryDirectory() as tmp, contextlib.closing(Session(tmp, device=args.device)) as session:
@@ -52,6 +53,8 @@ def _sweep(args: argparse.Namespace) -> Outcome:
 
 
 def _serve(args: argparse.Namespace) -> Outcome:
+    from .mcp import Session, serve
+
     limits = Limits(memory_mb=args.memory_mb, output_bytes=6000)
     serve(Session(args.workspace, device=args.device, strict=args.strict, limits=limits))
     return 0, None, ""
@@ -117,6 +120,8 @@ def _verify(args: argparse.Namespace) -> Outcome:
 
 
 def _doctor(args: argparse.Namespace) -> Outcome:
+    import torch
+
     flags = ""
     with contextlib.suppress(OSError):
         cpu = Path("/proc/cpuinfo").read_text()
@@ -204,7 +209,8 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument("--site", default="resid_pre" if name == "patch" else "z", choices=SITES, help="default: %(default)s")
         p.add_argument("--layers", type=_indices, help="such as 0-3,7 (default: every layer)")
         p.add_argument("--heads", type=_indices, help="such as 0-3,7 (default: every head)")
-        p.add_argument("--positions", type=_positions, help="each, all, or a list such as 0-3,7")
+        default = "each, but all for sites with heads" if name == "patch" else "all"
+        p.add_argument("--positions", type=_positions, help=f"each, all, or a list such as 0-3,7 (default: {default})")
         p.add_argument("--bos", action=argparse.BooleanOptionalAction, help="force or forbid a start token")
         p.add_argument("--top", type=int, default=10, help="rows to print (default: %(default)s)")
         if name == "patch":

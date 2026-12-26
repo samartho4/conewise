@@ -15,13 +15,12 @@ from conewise.capsule import show
 from conewise.mcp import TOOLS, VERSIONS, Session, check, handle
 
 from .test_capsule import save_tiny
+from .test_sandbox import can_confine
 
 CLEAN = "when john and mary went to the store john gave a drink to"
 CORRUPT = "when john and mary went to the store mary gave a drink to"
 QUESTION = {"clean": CLEAN, "corrupt": CORRUPT, "answer": " mary", "foil": " john"}
 ENV = {"PYTHONPATH": os.pathsep.join(p for p in sys.path if p), "HF_HUB_OFFLINE": "1", "OMP_NUM_THREADS": "1"}
-
-linux = pytest.mark.skipif(sys.platform != "linux", reason="run_python needs Linux")
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +56,7 @@ def server(mcp, workspace):
     return mcp.StdioServerParameters(command=sys.executable, args=command, env=ENV)
 
 
-@linux
+@can_confine
 def test_an_agent_works_through_the_official_client(folder, tmp_path):
     mcp = pytest.importorskip("mcp")
     from mcp.client.stdio import stdio_client
@@ -210,11 +209,13 @@ def test_batches(session):
         ("patch", {"pair_id": "pair_1", "site": "z", "positions": "last"}, "positions must be one of each, all, or"),
         ("patch", {"pair_id": "pair_1", "site": "z", "top_k": 1000}, "top_k must be at most 100"),
         ("run_python", {"code": "1", "timeout": 0}, "timeout must be more than 0"),
+        ("steer", {"pair_id": "pair_1", "layer": 1, "coefficients": [1e400]}, r"coefficients\[0\] must be finite"),
     ],
 )
 def test_bad_arguments_are_explained(session, tool, arguments, message):
-    error = ask(session, "tools/call", {"name": tool, "arguments": arguments})["error"]
-    assert error["code"] == -32602
+    line = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})
+    error = json.loads(handle(session, line.replace("Infinity", "1e400").encode()))["error"]
+    assert error["code"] == -32602 and tool in error["message"]
     with pytest.raises(ValueError, match=message):
         check(next(t["inputSchema"] for t in TOOLS if t["name"] == tool), arguments)
 
@@ -236,6 +237,7 @@ def test_numbers_are_those_of_the_library(session, folder):
         ("patch", {"site": "resid_pre", "direction": "noise"}, m.patch(pair, "resid_pre", direction="noise")),
         ("patch", {"site": "q", "heads": [2], "positions": [8, 12]}, m.patch(pair, "q", units=[2], positions=[8, 12])),
         ("ablate", {"site": "z", "value": "mean"}, m.ablate(pair, "z", "mean")),
+        ("ablate", {"site": "resid_pre"}, m.ablate(pair, "resid_pre")),
         ("ablate", {"site": "mlp_out", "value": 0.5, "positions": "each"}, m.ablate(pair, "mlp_out", 0.5, positions="each")),
     ]:  # fmt: skip
         _, about = call(session, tool, pair_id="pair_1", **arguments)
@@ -309,7 +311,7 @@ def test_failures_inside_a_tool_are_answers(session, tmp_path):
     assert ask(session, "ping")["result"] == {}
 
 
-@linux
+@can_confine
 def test_run_python_reports_everything(session):
     text, about = call(
         session, "run_python", code="print('hello')\nopen('plot.txt', 'w').write('x')\nresult = {'n': float('nan')}"
@@ -323,7 +325,7 @@ def test_run_python_reports_everything(session):
     assert len(text) < 20_000 and about["result"] is None and "bytes omitted" in text
 
 
-@linux
+@can_confine
 def test_what_a_capsule_is_made_of(folder, tmp_path):
     session = Session(tmp_path)
     try:

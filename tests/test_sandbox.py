@@ -19,9 +19,9 @@ import pytest
 from conewise import sandbox
 from conewise.sandbox import Limits, SandboxError, WarmSandbox, looks_secret, probe
 
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the sandbox needs Linux")
-
-SUPPORT = probe() if sys.platform == "linux" else {"missing": {}}
+SUPPORT = probe()  # what this machine can do; a container may offer less than its host
+can_confine = pytest.mark.skipif(not SUPPORT["strict"], reason=f"this machine cannot confine code: {SUPPORT['missing']}")
+pytestmark = can_confine
 LAYERS = {  # each protection must hold without help from the others
     "everything": (),
     "no landlock": ("landlock",),
@@ -46,6 +46,10 @@ def box():
 @pytest.fixture(params=LAYERS.values(), ids=LAYERS.keys())
 def bare(request, tmp_path):
     """A sandbox without a model, once per set of layers."""
+    lacking = {*SUPPORT["missing"], *request.param}
+    lacking |= {"mounts"} if "namespaces" in lacking else set()
+    if {"mounts", "landlock"} <= lacking or {"namespaces", "seccomp"} <= lacking:
+        pytest.skip(f"this machine has nothing to take over from {request.param}: {SUPPORT['missing']}")
     with WarmSandbox(limits=Limits(seconds=20, processes=12), workdir=tmp_path / "my box", _skip=request.param) as box:
         yield box
 

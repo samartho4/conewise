@@ -11,6 +11,7 @@ can read and run again.
 from __future__ import annotations
 
 import json
+import math
 import os
 import random
 import runpy
@@ -26,8 +27,8 @@ import numpy as np
 import torch
 
 from . import capsule
+from ._names import HEAD_SITES, SITES, ToolError
 from .capsule import claim_stdout
-from .engine import HEAD_SITES, SITES
 from .model import Model, Pair, load
 from .sandbox import Limits, WarmSandbox, plain_data
 from .sweep import Grid
@@ -39,10 +40,6 @@ INSTRUCTIONS = (
     "Causal experiments on transformer language models. Call load_model, then make_pair with two prompts that differ in "
     "one detail, then patch, ablate or steer. Use run_python for anything else and save_capsule to hand the work over."
 )
-
-
-class ToolError(Exception):
-    """A tool cannot do what was asked; the message tells the model what to do instead."""
 
 
 # --------------------------------------------------------------------------------------------------
@@ -62,7 +59,7 @@ def numbers(grid: Grid) -> dict:
 def difference(m: Model, pair: Pair, layer: int) -> torch.Tensor:
     """Mean over prompts of clean minus corrupt residual stream entering ``layer``, at the last token."""
     clean, corrupt = (m.run(ids, mask=pair.mask).resid[layer] for ids in (pair.clean, pair.corrupt))
-    return (clean - corrupt)[torch.arange(len(pair)), pair.read].float().mean(0)
+    return (clean - corrupt)[torch.arange(len(pair), device=pair.read.device), pair.read].float().mean(0)
 
 
 def snippet(name: str, **scope: Any) -> Any:
@@ -102,11 +99,9 @@ def grid_table(grid: Grid, k: int = 10, tokens: Sequence[str] = ()) -> str:
 
 
 def _clip(text: str, limit: int = MOST) -> str:
-    return (
-        text
-        if len(text) <= limit
-        else f"{text[: limit // 2]}\n[... {len(text) - limit:,} characters ...]\n{text[-limit // 2 :]}"
-    )
+    if len(text) <= limit:
+        return text
+    return f"{text[: limit // 2]}\n[... {len(text) - limit:,} characters ...]\n{text[-limit // 2 :]}"
 
 
 # --------------------------------------------------------------------------------------------------
@@ -138,7 +133,10 @@ class Session:
         self.box, self.fed = None, 0
 
     def _evaluate(self, kind: str, source: str) -> tuple[str, Any]:
-        """Evaluate a line, name its value, and keep the line if it worked."""
+        """Evaluate a line, name its value, and keep the line if it worked.
+
+        Arguments get into ``source`` as the ``repr`` of JSON values that :func:`check` has accepted.
+        """
         name = f"{kind}_{self.count + 1}"
         value = eval(source, self.scope)
         self.count += 1
@@ -203,14 +201,14 @@ class Session:
         length = int(pair.read[0]) + 1  # the first prompt without padding
         first = [side[0, :length].tolist() for side in (pair.clean, pair.corrupt)]
         self.tokens[name] = [repr(m.tokenizer.decode([t])) for t in first[0]]
-        differs = sorted(set((pair.clean != pair.corrupt).nonzero()[:, 1].tolist()))
+        differs = sorted(set((pair.clean != pair.corrupt).nonzero()[:, 1].tolist()))[:200]
         text = [f"{name}: {n} prompt(s), {pair.clean.shape[1]} tokens, metric = logit(answer) - logit(foil)",
                 f"metric on clean {on_clean:+.3f}, on corrupt {on_corrupt:+.3f}", *(f"note: {x}" for x in notes),
                 self._token_table(*first)]  # fmt: skip
         if n > 1:
             text.append(f"these are the tokens of the first prompt; positions that differ in any prompt: {differs}")
-        about = {"pair_id": name, "prompts": n, "tokens": self.tokens[name], "differs": differs, "clean": float(on_clean),
-                 "corrupt": float(on_corrupt), "notes": notes}  # fmt: skip
+        about = {"pair_id": name, "prompts": n, "tokens": self.tokens[name][:200], "differs": differs,
+                 "clean": float(on_clean), "corrupt": float(on_corrupt), "notes": notes}  # fmt: skip
         return "\n".join(text), about
 
     def _explain_lengths(self, a: list[int], b: list[int]) -> str:
@@ -252,12 +250,13 @@ class Session:
         shown = [i for i in range(n) if n <= most or any(differs[max(0, i - 2) : i + 3])][:most]
         width = max(5, *(len(a[i]) for i in shown))
         lines = [f"{'pos':>5}  {'clean':<{width}}  corrupt"]
-        for last, i in zip([-1, *shown], shown):  # noqa: B905
+        for last, i in zip([-1, *shown], shown):
             lines += ["  ..."] if i > last + 1 else []
             lines.append(f"{i:>5}  {a[i]:<{width}}  {b[i]}  <- differs" if differs[i] else f"{i:>5}  {a[i]}")
         return "\n".join(lines + (["  ..."] if shown[-1] < n - 1 else []))
 
     def patch(self, pair_id: str, site: str, direction: str = "denoise", top_k: int = 10, **where) -> tuple[str, dict]:
+        where = {"positions": "all" if site in HEAD_SITES else "each"} | where
         source = f"m.patch({self._pair(pair_id)}, {site!r}, direction={direction!r}{self._where(pair_id, site, **where)})"
         what = "clean activations put into the corrupt run"
         if direction == "noise":
@@ -265,6 +264,7 @@ class Session:
         return self._sweep("patch", source, pair_id, top_k, f"{what}; effect = share of the gap closed (1 = all of it)")
 
     def ablate(self, pair_id: str, site: str, value: Union[str, float] = "zero", top_k: int = 10, **where) -> tuple[str, dict]:
+        where = {"positions": "all"} | where
         source = f"m.ablate({self._pair(pair_id)}, {site!r}, {value!r}{self._where(pair_id, site, **where)})"
         return self._sweep("ablate", source, pair_id, top_k, "on the clean prompts; effect = change of the metric")
 
@@ -280,8 +280,8 @@ class Session:
         if any(l >= self.m.n_layers for l in layers):
             raise ToolError(f"layers go from 0 to {self.m.n_layers - 1}")
 
-    def _where(self, pair_id: str, site: str, positions=None, layers=None, heads=None) -> str:
-        """The arguments that say where to intervene, as source; only those that were given."""
+    def _where(self, pair_id: str, site: str, positions, layers=None, heads=None) -> str:
+        """The arguments that say where to intervene, as source."""
         self._layers(pair_id, layers or [])
         T, by_head = self.scope[pair_id].clean.shape[1], site in HEAD_SITES
         if heads is not None and not by_head:
@@ -290,9 +290,8 @@ class Session:
             raise ToolError(f"heads go from 0 to {self.m.n_heads - 1}")
         if isinstance(positions, list) and any(p >= T for p in positions):
             raise ToolError(f"positions go from 0 to {T - 1}")
-        one_by_one = positions == "each" or (positions is None and not by_head)
         n = len(layers or range(self.m.n_layers)) * (len(heads or range(self.m.n_heads)) if by_head else 1)
-        n *= len(positions) if isinstance(positions, list) else T if one_by_one else 1
+        n *= {"each": T, "all": 1}[positions] if isinstance(positions, str) else len(positions)
         if n > MAX_INTERVENTIONS:
             raise ToolError(f"that is {n:,} interventions, more than {MAX_INTERVENTIONS:,}; choose layers, heads or positions")
         given = {"positions": positions, "layers": layers, "units": heads}
@@ -405,11 +404,8 @@ _SITE = _with(
     "(inputs and pattern of each head), attn_out, mlp_out, mlp_act (MLP neurons).",
 )
 _TOP_K = _with({"type": "integer", "minimum": 1, "maximum": 100}, "Rows to return, default 10. A file gets all of them.")
+_POSITIONS = {"anyOf": [_one_of("each", "all"), _INDICES]}
 _WHERE = {
-    "positions": _with(
-        {"anyOf": [_one_of("each", "all"), _INDICES]},
-        "Token positions: one by one (each), together (all), or a list. Default: all for sites with heads, each for others.",
-    ),
     "layers": _with(_INDICES, "Default: every layer."),
     "heads": _with(_INDICES, "Only for q, k, v, pattern and z. Default: every head, one by one."),
     "top_k": _TOP_K,
@@ -454,6 +450,9 @@ TOOLS = [
             "denoise (default) puts clean into corrupt and finds what is sufficient; noise puts corrupt into clean and finds "
             "what is necessary.",
         ),
+        positions=_with(
+            _POSITIONS, "One by one (each), together (all), or a list. Default: all for sites with heads, else each."
+        ),
         **_WHERE,
     ),
     _tool(
@@ -463,6 +462,7 @@ TOOLS = [
         pair_id=_PAIR_ID,
         site=_SITE,
         value=_with({"anyOf": [_one_of("zero", "mean"), {"type": "number"}]}, "What to put there. Default zero."),
+        positions=_with(_POSITIONS, "One by one (each), together (all, the default), or a list."),
         **_WHERE,
     ),
     _tool(
@@ -521,6 +521,8 @@ def check(schema: dict, value: Any, where: str = "arguments") -> None:
     kind = schema.get("type")
     if kind and (not isinstance(value, _KINDS[kind]) or (kind in ("integer", "number") and isinstance(value, bool))):
         raise ValueError(f"{where} must be of type {kind}")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f"{where} must be finite")
     if "enum" in schema and value not in schema["enum"]:
         raise ValueError(f"{where} must be one of {', '.join(map(str, schema['enum']))}")
     for key, holds, text in (

@@ -12,6 +12,7 @@ from torch import Tensor
 from .engine import HEAD_SITES, SITES, Edit, Engine, Run
 from .metrics import Metric
 from .plan import Batch, CostModel, Plan, make_plan
+from .viz import heatmap
 
 ALL, NOWHERE = -1, -2
 
@@ -128,6 +129,7 @@ class Grid:
     target: Optional[Tensor]
     site: str
     plan: Plan
+    tokens: Optional[list] = None  # token at each position, when every prompt has the same one
 
     def mean(self) -> Tensor:
         """Metric averaged over prompts."""
@@ -149,6 +151,27 @@ class Grid:
             idx = np.unravel_index(i, e.shape)
             out.append({name: labels[j] for (name, labels), j in zip(self.axes, idx)} | {"effect": round(flat[i].item(), 4)})
         return out
+
+    def to_html(self, title: Optional[str] = None) -> str:
+        """The effects as a heatmap in plain HTML (grids with one or two axes)."""
+        e = self.effect()
+        if e.dim() > 2:
+            raise ValueError("to_html() draws at most two axes; index the grid first, for example one layer")
+        axes = [(name, self._labels(name, labels)) for name, labels in self.axes]
+        if e.dim() == 1:
+            e, axes = e[:, None], [axes[0], (self.site, [""])]
+        (row_name, rows), (column_name, columns) = axes
+        what = "share of the gap closed" if self.target is not None else "change of the metric"
+        title = title if title is not None else f"{self.site}: {what}, mean of {self.values.shape[-1]} prompts"
+        return heatmap(e.tolist(), rows, columns, row_name=row_name, column_name=column_name, title=title)
+
+    def _repr_html_(self) -> Optional[str]:
+        return self.to_html() if len(self.axes) <= 2 and self.mean().numel() <= 20_000 else None
+
+    def _labels(self, name: str, labels: list) -> list:
+        if name != "position" or self.tokens is None:
+            return labels
+        return [f"{i} {self.tokens[i]}" if 0 <= i < len(self.tokens) and self.tokens[i] is not None else i for i in labels]
 
     def __repr__(self) -> str:
         shape = " x ".join(f"{len(labels)} {name}" for name, labels in self.axes)

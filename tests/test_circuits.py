@@ -15,7 +15,7 @@ SIZES = (0.5, 0.2, 0.05)
 
 @pytest.fixture(scope="module")
 def problem():
-    model = tiny("gpt2")
+    model = tiny("llama")
     k = cw.EdgeKernel.from_hf(model)
     lengths = [9, 8, 7, 9] * 8
     train = batch(model.config.vocab_size, n=32, lengths=lengths, seed=1)

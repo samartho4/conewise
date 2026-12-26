@@ -110,6 +110,13 @@ class Model:
             mask = (torch.arange(a.shape[1])[None] < la[:, None]).long().to(self.device)
         return Pair(a, b, (la - 1).to(self.device), metric, mask)
 
+    def _token_labels(self, ids: Tensor) -> Optional[list]:
+        """The token at each position, or ``None`` where prompts disagree."""
+        if self.tokenizer is None:
+            return None
+        same = (ids == ids[:1]).all(0).tolist()
+        return [self.tokenizer.decode([t]).strip() or "_" if ok else None for t, ok in zip(ids[0].tolist(), same)]
+
     # ---- running -------------------------------------------------------------------------------
     @torch.no_grad()
     def run(self, tokens: Tensor, sites: Sequence[str] = (), mask: Optional[Tensor] = None) -> Run:
@@ -291,7 +298,7 @@ class Model:
             target = self._metric_of(src, pair)
         base_value = value.detach()
         plan = Plan(int(e[..., 0].numel()), len(pair), self.n_layers, base.shape[1], *(np.zeros(0, dtype=np.int64),) * 4)
-        return Grid(base_value + e, axes, base_value, target, site, plan)
+        return Grid(base_value + e, axes, base_value, target, site, plan, self._token_labels(base_ids))
 
     def screen(self, pair: Pair, site: str = "z", k: int = 20, *, direction: str = "denoise", **kw) -> list[dict]:
         """Estimate every intervention with :meth:`attribute`, then measure the ``k`` largest exactly.
@@ -327,7 +334,8 @@ class Model:
         if positions != "all":
             axes.append(("position", pos))
         target = None if src is None else self._metric_of(src, pair)
-        return Grid(values.view(*(len(a) for _, a in axes), -1), axes, base_value, target, site, plan)
+        shape = (*(len(a) for _, a in axes), -1)
+        return Grid(values.view(shape), axes, base_value, target, site, plan, self._token_labels(base.input_ids))
 
     @torch.no_grad()
     def _metric_of(self, run: Run, pair: Pair) -> Tensor:
@@ -389,10 +397,15 @@ class _Everywhere(Edit):
 
 
 def load(name: str, *, dtype: Union[str, torch.dtype] = "auto", device: Optional[str] = None, **kwargs) -> Model:
-    """Load a model and tokenizer from the Hugging Face Hub or a local folder."""
+    """Load a model and tokenizer from the Hugging Face Hub or a local folder.
+
+    Extra arguments go to ``from_pretrained``; those that say where to find the files (``revision``,
+    ``cache_dir``, ``token``, ``local_files_only``, ``trust_remote_code``) also apply to the tokenizer.
+    """
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
+    where = {k: kwargs[k] for k in ("revision", "cache_dir", "token", "local_files_only", "trust_remote_code") if k in kwargs}
     hf = AutoModelForCausalLM.from_pretrained(name, dtype=dtype, **kwargs)
     if device is not None:
         hf = hf.to(device)
-    return Model(hf, AutoTokenizer.from_pretrained(name))
+    return Model(hf, AutoTokenizer.from_pretrained(name, **where))
