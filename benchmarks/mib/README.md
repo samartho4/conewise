@@ -91,6 +91,16 @@ The scores come from the edge kernel of conewise, because the official evaluator
 the same prompts:
 
 <!-- OFFICIAL -->
+| circuits | prompts | official code | conewise | largest difference in faithfulness |
+| --- | --- | ---: | ---: | ---: |
+| GPT-2, IOI, for CMD | first 100 | 0.0038 | 0.0038 | 0.000000 |
+| GPT-2, IOI, for CPR | first 100 | 9.1860 | 9.1860 | 0.000006 |
+| Qwen2.5-0.5B, IOI, for CMD | first 20 | 0.0046 | 0.0046 | 0.000001 |
+| Qwen2.5-0.5B, IOI, for CPR | first 20 | 4.8200 | 4.8200 | 0.000003 |
+| Qwen2.5-0.5B, multiple choice, for CMD | first 10 | 0.0029 | 0.0029 | 0.000001 |
+| Qwen2.5-0.5B, multiple choice, for CPR | first 10 | 7.6023 | 7.6023 | 0.000007 |
+
+The files were loaded with `Graph.from_pt`, exactly as they are published, and scored in float32.
 <!-- /OFFICIAL -->
 
 The kernel also gives the scores that IterReLin published for its own circuits: 8.756 on GPT-2 and 7.515 on multiple choice. On
