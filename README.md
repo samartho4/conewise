@@ -75,11 +75,11 @@ All were scored with the same code. These are not leaderboard scores: the leader
 
 ## Install
 
-conewise is not on PyPI yet. Install the wheel or the source folder:
-
 ```bash
-pip install ./conewise-0.1.0-py3-none-any.whl     # or: pip install ./conewise
+pip install https://huggingface.co/samartho4/conewise-mib-circuits/resolve/main/code/conewise-0.1.0-py3-none-any.whl
 ```
+
+conewise is not on PyPI yet. From a copy of the source folder, `pip install ./conewise` does the same.
 
 It needs Python 3.10+, PyTorch 2.4+ and transformers 5+. Nothing else.
 
