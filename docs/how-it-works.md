@@ -94,15 +94,40 @@ counterfactual run if it is not. GPT-2 small has 32,491 such edges, Qwen2.5-0.5B
 The gradient is taken *at the current circuit*, for edges that are in it and for edges that are not. So it
 answers "what would adding this edge do to the circuit I have now?", which is what a search needs.
 
-## 4. Circuit search
+## 4. Circuits that behave like the model
 
-One-shot attribution scores every edge on the intact model and keeps the best ones. Those scores go stale as
-soon as edges are removed, because an edge's effect depends on what else is there.
+A circuit can have the right logit difference on average and the wrong one on every single prompt. It will not survive
+a change of prompts. So `MatchSearch`, which `m.circuit(pair)` uses, works on the error of each prompt. It starts with
+the whole model and goes through rounds:
 
-`CircuitSearch` keeps asking at the current circuit instead:
+1. **Measure.** Take a few hundred prompts. At the current circuit, compute how far each prompt is from the model, and
+   how much each edge would move each prompt. That is a table with one row per prompt and one column per edge. One
+   forward and one reverse pass fill it, because prompts do not interact: the table costs about as much as its average.
+2. **Choose.** To first order, switching an edge on or off adds or subtracts its column from the errors. Pick the
+   switches that bring all errors closest to zero, one at a time: this is
+   [matching pursuit](https://doi.org/10.1109/78.258082). Tens of thousands of edges compete, so some look good by
+   luck. The prompts are therefore split into eight groups, and an edge is only credited with the gain that the groups
+   agree on: their average minus one standard error.
+3. **Check.** The estimate gets worse with every switch. Try none, a few, more and all of the switches on *other*
+   prompts, and keep the best. Those prompts are the ones measured in the next round, so the check is nearly free.
+
+On the way to a smaller size, every round also removes a fifth of the edges: those with the smallest effects, with the
+choice among them used to cancel errors. Measurements from the last two rounds are used again, since a few swaps hardly
+change them. If prompts come in kinds, such as sentence templates, the average error of every kind is kept small as well.
+
+<!-- MATCH -->
+<!-- /MATCH -->
+
+`m.circuit(pair, size=0.01)` runs this on your own prompts. It holds out every fourth prompt, reports faithfulness on
+those, and returns the edges with their estimated effects.
+
+## 5. Circuits that do a task as strongly as possible
+
+The benchmark's other score, CPR, rewards circuits that do the task more strongly than the model does. `CircuitSearch`
+(`objective="maximise"`) looks for those:
 
 1. Start with the whole model as the circuit.
-2. Take the gradient of the objective with respect to every edge, on a small batch, at the current circuit, and
+2. Take the gradient of the logit difference with respect to every edge, on a small batch, at the current circuit, and
    add it to a running total.
 3. Keep the edges with the largest totals. The allowed number of edges shrinks from step to step until it
    reaches the target.
@@ -119,8 +144,7 @@ MIB benchmark, describes the same one. Three details of conewise's version matte
 - **The circuits visited near the end vote.** They still flicker around a common core. The edges that are present
   most often form the *consensus circuit*.
 
-What each one is worth, on GPT-2 and the IOI task, as faithfulness under the `maximise` objective (higher is
-better):
+What each one is worth, on GPT-2 and the IOI task, as faithfulness (higher is better):
 
 | | circuit size | gradient steps | without | with |
 | --- | --- | --- | --- | --- |
@@ -131,13 +155,17 @@ better):
 These are single runs, measured on the same 128 validation prompts that were used to choose the settings, so
 take them as a guide and not as a benchmark.
 
-`m.circuit(pair, size=0.01)` runs the search on your own prompts. It holds out every fourth prompt, reports
-faithfulness on those, and returns the edges with their estimated effects.
+Do not use these circuits to *explain* a model. A circuit with a very high CPR is a subnetwork that does the task much
+more strongly than the model does, not a description of what the model does.
 
-Two objectives are built in. `match` asks for the model's own logit difference on every prompt (what CMD
-rewards). `maximise` asks for the largest logit difference (what CPR rewards). Prefer `match` if you want to
-*explain* the model: a circuit with a very high CPR is not a faithful description of it, it is a subnetwork
-that does the task much more strongly than the model does.
+## 6. Models that normalise twice
+
+Gemma 2 puts another norm on what each attention layer writes. The heads of a layer are added up first and normalised
+together. Every destination keeps other heads, so every destination sees another norm, and the input of a head is no
+longer one weighted sum. The kernel does not build all those sums. The norm of a sum of vectors only needs their inner
+products, which are a 9 by 9 matrix per layer and token for Gemma 2 2B. From those it computes the weights of a normal
+weighted sum, with weights that differ from token to token. On small Gemma 2 models with random weights, the result agrees
+with the benchmark's own code to about 0.0000001.
 
 ## What this does not do
 
@@ -145,5 +173,5 @@ that does the task much more strongly than the model does.
   *repeated* work across many interventions.
 - It needs decoder-only models whose layers run one after another. Encoder-decoder models are not supported.
 - An edit at the first layer and first position has the whole model as its cone, so there is nothing to save.
-- The edge kernel supports GPT-2, Llama, Mistral, Qwen2, Qwen3 and GPT-NeoX. Gemma's extra norms after
-  attention need a different mixing rule and are not supported there. Sweeps do support Gemma.
+- The edge kernel supports GPT-2, Llama, Mistral, Qwen2, Qwen3, Gemma 2 and GPT-NeoX. Sweeps support many more model
+  types.
