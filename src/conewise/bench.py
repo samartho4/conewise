@@ -29,8 +29,8 @@ def _load(args: argparse.Namespace, dtype):
     from .edges import EdgeKernel
 
     name = mib.MODELS[args.model]
-    hf = AutoModelForCausalLM.from_pretrained(name, dtype="auto").eval().to(args.device)
-    kernel = EdgeKernel.from_hf(hf, dtype)
+    hf = AutoModelForCausalLM.from_pretrained(name, dtype="auto").eval()
+    kernel = EdgeKernel.from_hf(hf, dtype, args.device)
     del hf  # the kernel keeps its own copy of what it needs
     gc.collect()
     return kernel, AutoTokenizer.from_pretrained(name)

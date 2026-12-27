@@ -51,7 +51,7 @@ def attribute_edges(kernel: EdgeKernel, prompts: PairBatch, steps: int = 1, limi
     """
     total, n = kernel.empty_mask(), 0
     prompts = prompts.take(torch.arange(min(limit, len(prompts))))
-    for idx in kernel.micro_batches(prompts):
+    for idx in kernel.micro_batches(prompts, grad=True):
         b = prompts.take(idx).to(kernel.device)
         base = kernel.prepare(b)
         for i in range(steps):
@@ -140,8 +140,18 @@ class CircuitSearch:
         self.state.batch += 1
         if i and i % len(self._order) == 0:  # new epoch: new grouping
             self._order = self._batch_order(torch.Generator().manual_seed(self.cfg.seed + i))
-        b = self.train.take(self._order[i % len(self._order)]).to(self.k.device)
-        return b, self.k.prepare(b)
+        return self.train.take(self._order[i % len(self._order)])
+
+    def _gradient(self, b: PairBatch) -> tuple[float, Tensor]:
+        """Mean logit difference of the circuit on a batch, and its gradient; in parts if the GPU is too small for all."""
+        parts = [torch.arange(len(b))] if self.k.device.type != "cuda" else self.k.micro_batches(b, grad=True)
+        value, total, mask = 0.0, None, self.state.mask.to(self.k.dtype)
+        for i in parts:
+            v, g, _ = self.k.value_and_grad(mask, b.take(i).to(self.k.device))
+            if len(parts) > 1:
+                v, g = v * len(i) / len(b), g.mul_(len(i) / len(b))
+            value, total = value + float(v), g if total is None else total.add_(g)
+        return value, total
 
     def _valid_ld(self, masks: Sequence[Tensor]) -> list[Tensor]:
         """Logit differences of several circuits on the validation prompts."""
@@ -189,8 +199,7 @@ class CircuitSearch:
                     st.total, st.weight = 1.25 * (2.0 * st.mask - 1) * self.real, 0.0
             while st.step < steps:
                 t = st.step + 1
-                b, base = self._next_batch()
-                value, g, _ = self.k.value_and_grad(st.mask.to(self.k.dtype), b, base=base)
+                value, g = self._gradient(self._next_batch())
                 st.total.add_(g, alpha=(t / steps) / max(float(g[self.real].abs().mean()), 1e-30))
                 st.weight += t / steps
                 n = max(target, int(start * (target / max(start, 1)) ** min(1.0, t / max(1, cfg.shrink * steps))))
@@ -200,7 +209,7 @@ class CircuitSearch:
                 if t > steps * (1 - cfg.consensus) and n == target:
                     st.votes = st.mask.float() if st.votes is None else st.votes + st.mask
                 st.step = t
-                st.log.append((size, t, float(value)))
+                st.log.append((size, t, value))
                 if t % 50 == 0 or t == steps:
                     recent = [v for s, _, v in st.log[-50:] if s == size]
                     mean = sum(recent) / len(recent)
@@ -358,7 +367,7 @@ def find_circuit(
         config = SearchConfig(sizes, 50 if steps is None else steps, batch_size=min(16, len(train)), seed=seed)
         mask = CircuitSearch(kernel, train, valid, config, progress=progress).run()[size].to(kernel.device)
     effect, count = kernel.empty_mask(), 0
-    for idx in kernel.micro_batches(prompts):
+    for idx in kernel.micro_batches(prompts, grad=True):
         effect += kernel.value_and_grad(mask.to(kernel.dtype), prompts.take(idx).to(kernel.device))[1] * len(idx)
         count += len(idx)
     full, empty, found = kernel.scores([kernel.full_mask(), kernel.empty_mask(), mask], valid).mean(1)

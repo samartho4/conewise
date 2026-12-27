@@ -150,7 +150,7 @@ class MatchSearch:
         """Error of every prompt and effect of every edge on it, at the current circuit."""
         J = torch.empty(len(b.target), len(self.real), dtype=self.k.lo, device=self.device)
         r, m = torch.empty(len(b.target)), self.mask(self.on).to(self.k.dtype)
-        for i in self.k.micro_batches(b.prompts, 16):
+        for i in self.k.micro_batches(b.prompts, 16 if self.device.type == "cpu" else None, grad=True):
             _, g, z = self.k.value_and_grad(
                 m, b.prompts.take(i).to(self.device), objective=lambda z: (z[:, 0] - z[:, 1]).sum(), per_prompt=True
             )
@@ -181,9 +181,9 @@ class MatchSearch:
             J = columns(e)
             own[:, e] = member @ J**2 + weight * ((avg @ J) ** 2).sum(0)
 
-        def gains(J: Tensor, own: Tensor, r: Tensor, sign: float) -> Tensor:
+        def gains(J: Tensor, J_avg: Tensor, own: Tensor, r: Tensor, sign: float) -> Tensor:
             """How much the loss falls when each edge is switched on (+1) or off (-1): cautious estimate."""
-            slope = (member * r) @ J + weight * ((avg @ r) @ (avg @ J))
+            slope = (member * r) @ J + weight * ((avg @ r) @ J_avg)
             g = -(2 * sign * slope + own)
             return g.mean(0) - (cfg.caution * g.std(0) / math.sqrt(folds) if folds > 1 else 0)
 
@@ -215,27 +215,27 @@ class MatchSearch:
         # What was just removed is not offered again, so that no edge is switched twice in a round.
         estimate = torch.empty(len(on), device=dev)
         for e in torch.arange(len(on), device=dev).split(20_000):
-            J = columns(e)
-            estimate[e] = torch.where(on[e], gains(J, own[:, e], r, -1.0), gains(J, own[:, e], r, 1.0))
+            args = (J := columns(e)), avg @ J, own[:, e], r
+            estimate[e] = torch.where(on[e], gains(*args, -1.0), gains(*args, 1.0))
         look = [
             side[torch.topk(estimate[side], min(len(side), 8 * swaps + 256))[1]] if len(side) else side
             for side in (on.nonzero()[:, 0], (~self.on).nonzero()[:, 0])
         ]
-        (J_on, own_on), (J_off, own_off) = ((columns(e), own[:, e]) for e in look)
+        side_on, side_off = (((J := columns(e)), avg @ J, own[:, e]) for e in look)
         n_on, never = int(on.sum()), torch.tensor(-math.inf, device=dev)
         free_on, free_off = (torch.ones(len(e), dtype=torch.bool, device=dev) for e in look)
         for _ in range(swaps):
             step, credit = [], 0.0
             if n_on >= size and bool(free_on.any()):  # full: something has to go first
-                g = torch.where(free_on, gains(J_on, own_on, r, -1.0), never)
+                g = torch.where(free_on, gains(*side_on, r, -1.0), never)
                 e = int(g.argmax())
-                credit, r, free_on[e], n_on = float(g[e]), r - J_on[:, e], False, n_on - 1
+                credit, r, free_on[e], n_on = float(g[e]), r - side_on[0][:, e], False, n_on - 1
                 step.append(look[0][e])
             if n_on < size and bool(free_off.any()):
-                g = torch.where(free_off, gains(J_off, own_off, r, 1.0), never)
+                g = torch.where(free_off, gains(*side_off, r, 1.0), never)
                 e = int(g.argmax())
                 if g[e] > 0:
-                    credit, r, free_off[e], n_on = credit + float(g[e]), r + J_off[:, e], False, n_on + 1
+                    credit, r, free_off[e], n_on = credit + float(g[e]), r + side_off[0][:, e], False, n_on + 1
                     step.append(look[1][e])
             if credit <= 0:
                 break

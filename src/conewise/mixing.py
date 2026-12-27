@@ -26,6 +26,14 @@ class Mixer:
     def _allocate(self, rows: int) -> None:
         self.D = torch.empty(rows, self.tokens * self.d, dtype=self.low, device=self.device)
 
+    def at(self, part: int, rows: int) -> Mixer:
+        """The mixer for a part of the model, in forward order.  ``rows``: how many are filled by now."""
+        return self
+
+    def back(self, part: int) -> Mixer:
+        """The same in reverse order."""
+        return self
+
     def embed(self, change: Tensor) -> None:
         """The token embedding is the first row."""
         self.D[0] = change
@@ -142,3 +150,33 @@ class PostNormMixer(Mixer):
             g = g[:, 0]
             g = (g * s - raw * ((raw * g).sum(-1, keepdim=True) * s**3 / self.d))[:, None]
         return torch.bmm(g.transpose(0, 1).contiguous().to(self.low), blk.W_out.transpose(1, 2)).to(self.dtype)
+
+
+class Relay:
+    """Mixers of a model whose layers are split over several devices.  Each takes over the rows of the one before."""
+
+    def __init__(self, mixers: list[Mixer]):
+        self.mixers, self.now, self.taken = mixers, 0, [0] * len(mixers)
+
+    def embed(self, change: Tensor) -> None:
+        self.mixers[0].embed(change)
+
+    def at(self, part: int, rows: int) -> Mixer:
+        while self.now < part:
+            a, b = self.mixers[self.now : self.now + 2]
+            b.D[:rows] = a.D[:rows]
+            self.now += 1
+            self.taken[self.now] = rows
+        return self.mixers[part]
+
+    def start_reverse(self) -> None:
+        for m in self.mixers:
+            m.start_reverse()
+
+    def back(self, part: int) -> Mixer:
+        while self.now > part:
+            a, b = self.mixers[self.now - 1 : self.now + 1]
+            rows = self.taken[self.now]
+            a.dD[:rows] += b.dD[:rows].to(a.dD.device)
+            self.now -= 1
+        return self.mixers[part]
