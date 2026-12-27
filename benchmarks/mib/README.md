@@ -28,10 +28,10 @@ circuits.
 
 ## Prompts that nobody has seen
 
-The leaderboard uses a private split with names, objects and nouns that are not in the public data. So all circuits were
-also scored on prompts with names, objects and nouns that occur in no public split and in none of our searches
-([`unseen_prompts.py`](unseen_prompts.py)). The names task has 1,000 such prompts, in the sentence patterns of the public test split,
-multiple choice has 500.
+The leaderboard uses a private split. For the names task, that split has names and objects that are not in the public data
+([paper](https://arxiv.org/abs/2504.13151), section 2.1). So all circuits were also scored on prompts with names, objects and
+nouns that occur in no public split and in none of our searches ([`unseen_prompts.py`](unseen_prompts.py)). The names task
+has 1,000 such prompts, in the sentence patterns of the public test split. Multiple choice has 500.
 
 CMD:
 

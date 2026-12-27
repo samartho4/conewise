@@ -130,6 +130,11 @@ per prompt is the average distance to the model's logit difference, as a share o
 | 0.2% | 64 | 0.945 | 20.2% |
 | 0.1% | 32 | 0.747 | 36.0% |
 
+Two other entries of the benchmark also exchange edges and check the exchanges on real prompts:
+[Ray edge exchange](https://huggingface.co/GardienNova/mib-ray-edge-exchange) and
+[Response-calibrated matching](https://huggingface.co/FugeCantabile/mib-response-calibrated-circuits). They describe their
+methods in a few sentences and without code, so we cannot say how similar the methods are.
+
 `m.circuit(pair, size=0.01)` runs this on your own prompts. It holds out every fourth prompt, reports faithfulness on
 those, and returns the edges with their estimated effects.
 
