@@ -185,8 +185,8 @@ class CircuitSearch:
             f = float((ld.mean() - self.v_empty.mean()) / (self.v_model.mean() - self.v_empty.mean()))
             if self.cfg.objective == "maximise":
                 value = f
-            else:  # the mean is what the benchmark scores; the per-prompt error is what generalises
-                value = -abs(1 - f) - 0.1 * float((ld - self.v_model).abs().mean()) / self.scale
+            else:  # The mean alone is easy to hit by luck.  The error per prompt bounds it on every mix of these prompts.
+                value = -float((ld - self.v_model).abs().mean()) / self.scale
             out.append(Candidate(mask.cpu(), size, value, f))
         return out
 

@@ -1,5 +1,7 @@
 # Activation-patching sweeps: conewise next to other libraries
 
+[RESULTS.md](RESULTS.md) has the latest numbers.
+
 This benchmark runs the same activation-patching sweeps in several libraries, times them, and checks that they
 all return the same numbers. It was written by the authors of conewise, so the setup below explains each choice
 that could favour one side. If you maintain one of the other libraries and know a faster way to do these sweeps

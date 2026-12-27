@@ -1,0 +1,1788 @@
+{
+ "schema": 1,
+ "date": "2026-12-27T02:47:45+00:00",
+ "command": [
+  "benchmarks/sweeps/run.py",
+  "--models",
+  "gpt2",
+  "qwen",
+  "--workloads",
+  "resid",
+  "z",
+  "mlp",
+  "--prompts",
+  "8",
+  "--rounds",
+  "3",
+  "--budget",
+  "10",
+  "--counterfactual",
+  "random_names_counterfactual",
+  "--out",
+  "benchmarks/sweeps/results/random_names.json"
+ ],
+ "settings": {
+  "models": [
+   "openai-community/gpt2",
+   "Qwen/Qwen2.5-0.5B"
+  ],
+  "workloads": [
+   "resid",
+   "z",
+   "mlp"
+  ],
+  "contenders": [
+   "hf-hooks",
+   "hf-hooks-batched",
+   "transformer_lens",
+   "nnsight",
+   "pyvene",
+   "conewise"
+  ],
+  "prompts": 8,
+  "rounds": 3,
+  "budget": 10.0,
+  "batch_sizes": [
+   4,
+   8,
+   16
+  ],
+  "max_rows": null,
+  "counterfactual": "random_names_counterfactual",
+  "threads": 2,
+  "python": "envs/bench/bin/python",
+  "interpreter": {},
+  "timeout": 3600,
+  "smoke": false
+ },
+ "machine": {
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cores": 2,
+  "threads": 2,
+  "memory_gb": 7.8,
+  "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+  "load_average": 1.9267578125
+ },
+ "inputs": {
+  "openai-community/gpt2": {
+   "prompt": [
+    "Before Steven and Lewis left the studio, Steven decided to give a microphone to",
+    "Once Jim and Daniel arrived at the hotel, Jim gave a sifter to",
+    "Once Andrew and Cal arrived at the gym, Andrew gave a sifter to",
+    "Before Roger and Charles left the ferry, Roger decided to give a fork to",
+    "The car Guy and Alexander went to had a laptop. Guy gave it to",
+    "The museum Neil and Henry went to had a mask. Neil gave it to",
+    "Once Steve and Lewis arrived at the optician, Steve gave a shoe to",
+    "Before Joe and Jonathan left the school, Joe decided to give a pencil to"
+   ],
+   "counterfactual": [
+    "Before Tom and Henry left the studio, Tom decided to give a microphone to",
+    "Once Rick and Sarah arrived at the hotel, Rick gave a sifter to",
+    "Once Joe and Kelly arrived at the gym, Joe gave a sifter to",
+    "Before Steven and Rick left the ferry, Steven decided to give a fork to",
+    "The car Neil and Lewis went to had a laptop. Neil gave it to",
+    "The museum Rob and Steven went to had a mask. Rob gave it to",
+    "Once Don and Alex arrived at the optician, Don gave a shoe to",
+    "Before Elizabeth and Cal left the school, Elizabeth decided to give a pencil to"
+   ],
+   "answer": [
+    10174,
+    7806,
+    2199,
+    7516,
+    10009,
+    8616,
+    10174,
+    11232
+   ],
+   "foil": [
+    8616,
+    10490,
+    9077,
+    8759,
+    10174,
+    8239,
+    4422,
+    2199
+   ],
+   "token_length": 15,
+   "first_difference": [
+    1,
+    1,
+    1,
+    1,
+    2,
+    2,
+    1,
+    1
+   ],
+   "prompts_by_length": {
+    "11": 85,
+    "12": 28,
+    "13": 12,
+    "14": 48,
+    "15": 183,
+    "16": 163,
+    "17": 154,
+    "18": 130,
+    "19": 117,
+    "20": 49,
+    "21": 20,
+    "22": 10,
+    "23": 1
+   },
+   "model": "openai-community/gpt2",
+   "revision": "607a30d783dfa663caf39e06633721c8d4cfcd7e",
+   "counterfactual_name": "random_names_counterfactual",
+   "n_layers": 12,
+   "n_heads": 12
+  }
+ },
+ "contenders": {
+  "openai-community/gpt2": {
+   "hf-hooks": {
+    "interpreter": "envs/bench/bin/python",
+    "versions": {
+     "python": "3.12.3",
+     "torch": "2.16.0+cpu",
+     "transformers": "5.23.0"
+    },
+    "always_full": false,
+    "load_s": 3.7354585230004886,
+    "setup_s": 0.006369601998812868,
+    "threads": 2,
+    "cpu_capability": "AVX512",
+    "tuning": {
+     "variant": "one forward pass per cell",
+     "per_cell_s": 0.1513421186875803,
+     "fixed_s": 0.17031391899945447,
+     "tried_s_per_cell": {
+      "one forward pass per cell": [
+       0.1513421186875803,
+       0.19330081693749435
+      ]
+     }
+    }
+   },
+   "hf-hooks-batched": {
+    "interpreter": "envs/bench/bin/python",
+    "versions": {
+     "python": "3.12.3",
+     "torch": "2.16.0+cpu",
+     "transformers": "5.23.0"
+    },
+    "always_full": false,
+    "load_s": 2.273718836999251,
+    "setup_s": 0.004269287999704829,
+    "threads": 2,
+    "cpu_capability": "AVX512",
+    "tuning": {
+     "variant": "8 cells per forward pass",
+     "per_cell_s": 0.12147880656254983,
+     "fixed_s": 0.16121607499917445,
+     "tried_s_per_cell": {
+      "4 cells per forward pass": [
+       0.15797325875007573,
+       0.12631915068755006
+      ],
+      "8 cells per forward pass": [
+       0.14591484568745727,
+       0.12147880656254983
+      ],
+      "16 cells per forward pass": [
+       0.1489670678749917,
+       0.15198131699992246
+      ]
+     }
+    }
+   },
+   "transformer_lens": {
+    "interpreter": "envs/bench/bin/python",
+    "versions": {
+     "python": "3.12.3",
+     "torch": "2.16.0+cpu",
+     "transformer-lens": "4.5.0",
+     "transformers": "5.23.0"
+    },
+    "always_full": false,
+    "load_s": 2.249020836999989,
+    "setup_s": 1.7199716949999129,
+    "threads": 2,
+    "cpu_capability": "AVX512",
+    "tuning": {
+     "variant": "run_with_hooks, 4 cells per forward pass",
+     "per_cell_s": 0.13217192799993427,
+     "fixed_s": 0.21776139900066482,
+     "tried_s_per_cell": {
+      "patching.get_act_patch_*": [
+       0.21899077281250356,
+       0.21387341362492407
+      ],
+      "run_with_hooks, 4 cells per forward pass": [
+       0.17421481687506457,
+       0.13217192799993427
+      ],
+      "run_with_hooks, 8 cells per forward pass": [
+       0.15710202362504333,
+       0.2674762806250328
+      ],
+      "run_with_hooks, 16 cells per forward pass": [
+       0.14222857899994779,
+       0.24824174362504436
+      ]
+     }
+    }
+   },
+   "nnsight": {
+    "interpreter": "envs/bench/bin/python",
+    "versions": {
+     "python": "3.12.3",
+     "torch": "2.16.0+cpu",
+     "nnsight": "0.8.4",
+     "transformers": "5.23.0"
+    },
+    "always_full": false,
+    "load_s": 2.6944442599997274,
+    "setup_s": 0.21365602100013348,
+    "threads": 2,
+    "cpu_capability": "AVX512",
+    "tuning": {
+     "variant": "8 invokes per trace",
+     "per_cell_s": 0.11292589774996031,
+     "fixed_s": 0.15854769699944882,
+     "tried_s_per_cell": {
+      "one trace per cell": [
+       0.1668334904375115,
+       0.18512000293753772
+      ],
+      "4 invokes per trace": [
+       0.12295352868750342,
+       0.12463227956254741
+      ],
+      "8 invokes per trace": [
+       0.13148429224997926,
+       0.11292589774996031
+      ],
+      "16 invokes per trace": [
+       0.12635534368757817,
+       0.11568258412501109
+      ]
+     }
+    }
+   },
+   "pyvene": {
+    "interpreter": "envs/bench/bin/python",
+    "versions": {
+     "python": "3.12.3",
+     "torch": "2.16.0+cpu",
+     "pyvene": "0.1.8",
+     "transformers": "5.23.0"
+    },
+    "always_full": false,
+    "load_s": 2.274702964001335,
+    "setup_s": 1.2632810729992343,
+    "threads": 2,
+    "cpu_capability": "AVX512",
+    "tuning": {
+     "variant": "recorded source, 16 cells per forward pass",
+     "per_cell_s": 0.11557758012497743,
+     "fixed_s": 0.0,
+     "tried_s_per_cell": {
+      "interchange, source run for every cell": [
+       0.4513991729999134,
+       0.4070129724374283
+      ],
+      "recorded source, one cell per forward pass": [
+       0.24592445381256312,
+       0.2018717094999829
+      ],
+      "recorded source, 4 cells per forward pass": [
+       0.1782764423124945,
+       0.163022860812589
+      ],
+      "recorded source, 8 cells per forward pass": [
+       0.1695671205624194,
+       0.11607958668741958
+      ],
+      "recorded source, 16 cells per forward pass": [
+       0.11557758012497743,
+       0.1472444472500456
+      ]
+     }
+    }
+   },
+   "conewise": {
+    "interpreter": "envs/bench/bin/python",
+    "versions": {
+     "python": "3.12.3",
+     "torch": "2.16.0+cpu",
+     "transformers": "5.23.0",
+     "conewise": "0.1.0 (git b5972d6 with local changes)"
+    },
+    "always_full": true,
+    "load_s": 2.22786447100043,
+    "setup_s": 1.1090288420000434,
+    "threads": 2,
+    "cpu_capability": "AVX512",
+    "tuning": {
+     "variant": "m.patch",
+     "per_cell_s": 0.0,
+     "fixed_s": 0.0,
+     "tried_s_per_cell": {}
+    }
+   }
+  }
+ },
+ "results": [
+  {
+   "model": "openai-community/gpt2",
+   "workload": "resid",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "hf-hooks",
+   "variant": "one forward pass per cell",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 0,
+     "cells_run": 60,
+     "sweep_s": 35.039154006999524,
+     "wall_s": 11.7844309230004,
+     "fixed_s": 0.1570693810008379,
+     "cpu_s": 23.357445,
+     "major_faults": 0,
+     "load_average": 1.78369140625
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 5,
+     "cells_run": 45,
+     "sweep_s": 37.4164332260043,
+     "wall_s": 9.507688724001127,
+     "fixed_s": 0.20477389000006951,
+     "cpu_s": 18.958583,
+     "major_faults": 0,
+     "load_average": 1.921875
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 4,
+     "cells_run": 45,
+     "sweep_s": 44.644338886000696,
+     "wall_s": 11.35205532100008,
+     "fixed_s": 0.2546274659998744,
+     "cpu_s": 22.333560999999996,
+     "major_faults": 0,
+     "load_average": 1.96728515625
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 3,
+     "cells_run": 45,
+     "sweep_s": 38.78888016699602,
+     "wall_s": 9.867153276998579,
+     "fixed_s": 0.22657764699943073,
+     "cpu_s": 19.622132000000008,
+     "major_faults": 0,
+     "load_average": 1.94091796875
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 320.29296875,
+    "sweep_extra": 15.8984375,
+    "peak_rss": 917.1328125
+   },
+   "cells_run": 45,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 38.78888016699602,
+    "min": 37.4164332260043,
+    "max": 44.644338886000696
+   },
+   "largest_value": 10.228343963623047
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "resid",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "hf-hooks-batched",
+   "variant": "8 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 1,
+     "cells_run": 75,
+     "sweep_s": 29.34325942599935,
+     "wall_s": 12.357164531000308,
+     "fixed_s": 0.22423960600099235,
+     "cpu_s": 24.434756000000004,
+     "major_faults": 0,
+     "load_average": 1.83203125
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 60,
+     "sweep_s": 34.88776368800063,
+     "wall_s": 11.817367890000241,
+     "fixed_s": 0.28216999100004614,
+     "cpu_s": 23.148563,
+     "major_faults": 0,
+     "load_average": 1.9345703125
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 5,
+     "cells_run": 60,
+     "sweep_s": 31.747905013999116,
+     "wall_s": 10.725497711999196,
+     "fixed_s": 0.21429406099923654,
+     "cpu_s": 21.046890999999995,
+     "major_faults": 0,
+     "load_average": 1.89208984375
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 4,
+     "cells_run": 60,
+     "sweep_s": 32.10378587699779,
+     "wall_s": 10.831704182999601,
+     "fixed_s": 0.19566333600050712,
+     "cpu_s": 21.184354000000003,
+     "major_faults": 0,
+     "load_average": 1.95458984375
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 365.19921875,
+    "sweep_extra": 91.79296875,
+    "peak_rss": 1037.82421875
+   },
+   "cells_run": 60,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 32.10378587699779,
+    "min": 31.747905013999116,
+    "max": 34.88776368800063
+   },
+   "largest_value": 10.252830505371094,
+   "agreement": {
+    "cells_compared": 45,
+    "max_abs_difference": 9.918212890625e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "resid",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "transformer_lens",
+   "variant": "run_with_hooks, 4 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 2,
+     "cells_run": 60,
+     "sweep_s": 28.8834564100016,
+     "wall_s": 9.796858804000294,
+     "fixed_s": 0.2535600009996415,
+     "cpu_s": 19.518004999999988,
+     "major_faults": 0,
+     "load_average": 1.8583984375
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 1,
+     "cells_run": 60,
+     "sweep_s": 31.778484870998,
+     "wall_s": 10.780308344999867,
+     "fixed_s": 0.2812200820008002,
+     "cpu_s": 21.449143000000014,
+     "major_faults": 0,
+     "load_average": 1.94482421875
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 60,
+     "sweep_s": 32.34107896399655,
+     "wall_s": 10.99467538799945,
+     "fixed_s": 0.32147360000089975,
+     "cpu_s": 21.745130000000003,
+     "major_faults": 0,
+     "load_average": 1.939453125
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 5,
+     "cells_run": 60,
+     "sweep_s": 35.99401938899973,
+     "wall_s": 12.226289706999523,
+     "fixed_s": 0.3424248659994191,
+     "cpu_s": 24.181718000000018,
+     "major_faults": 0,
+     "load_average": 1.9619140625
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 447.68359375,
+    "sweep_extra": 70.53125,
+    "peak_rss": 1142.37890625
+   },
+   "cells_run": 60,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 32.34107896399655,
+    "min": 31.778484870998,
+    "max": 35.99401938899973
+   },
+   "largest_value": 10.252830505371094,
+   "agreement": {
+    "cells_compared": 45,
+    "max_abs_difference": 0.0001068115234375,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "resid",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "nnsight",
+   "variant": "8 invokes per trace",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 3,
+     "cells_run": 75,
+     "sweep_s": 27.609519968800306,
+     "wall_s": 11.629940202999933,
+     "fixed_s": 0.215954655999667,
+     "cpu_s": 23.06949399999999,
+     "major_faults": 0,
+     "load_average": 1.880859375
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 2,
+     "cells_run": 60,
+     "sweep_s": 29.96981203499672,
+     "wall_s": 10.135470566998265,
+     "fixed_s": 0.21829983299903688,
+     "cpu_s": 20.133276000000002,
+     "major_faults": 0,
+     "load_average": 1.8896484375
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 1,
+     "cells_run": 60,
+     "sweep_s": 28.425634926001294,
+     "wall_s": 9.633859224000844,
+     "fixed_s": 0.23797137300061877,
+     "cpu_s": 19.11662599999999,
+     "major_faults": 0,
+     "load_average": 1.94921875
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 60,
+     "sweep_s": 30.51089115499599,
+     "wall_s": 10.292090650998944,
+     "fixed_s": 0.18269039900042117,
+     "cpu_s": 20.150047999999995,
+     "major_faults": 0,
+     "load_average": 1.9091796875
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 368.08203125,
+    "sweep_extra": 91.31640625,
+    "peak_rss": 1044.0
+   },
+   "cells_run": 60,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 29.96981203499672,
+    "min": 28.425634926001294,
+    "max": 30.51089115499599
+   },
+   "largest_value": 10.252830505371094,
+   "agreement": {
+    "cells_compared": 45,
+    "max_abs_difference": 9.918212890625e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "resid",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "pyvene",
+   "variant": "recorded source, 16 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 4,
+     "cells_run": 75,
+     "sweep_s": 30.852361733398357,
+     "wall_s": 12.989615816999503,
+     "fixed_s": 0.23051159100032237,
+     "cpu_s": 25.292370999999996,
+     "major_faults": 0,
+     "load_average": 1.90771484375
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 3,
+     "cells_run": 45,
+     "sweep_s": 28.145010249001643,
+     "wall_s": 7.20614594700055,
+     "fixed_s": 0.22652451300018583,
+     "cpu_s": 14.123321999999998,
+     "major_faults": 0,
+     "load_average": 1.89892578125
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 2,
+     "cells_run": 45,
+     "sweep_s": 28.499668518999897,
+     "wall_s": 7.282276545998684,
+     "fixed_s": 0.20981255499827967,
+     "cpu_s": 14.264884999999978,
+     "major_faults": 0,
+     "load_average": 1.95361328125
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 1,
+     "cells_run": 45,
+     "sweep_s": 25.802021225001226,
+     "wall_s": 6.637322099000812,
+     "fixed_s": 0.24908905700067407,
+     "cpu_s": 13.038708000000007,
+     "major_faults": 0,
+     "load_average": 1.92333984375
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 402.5390625,
+    "sweep_extra": 184.328125,
+    "peak_rss": 1173.73828125
+   },
+   "cells_run": 45,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 28.145010249001643,
+    "min": 25.802021225001226,
+    "max": 28.499668518999897
+   },
+   "largest_value": 10.228321075439453,
+   "agreement": {
+    "cells_compared": 45,
+    "max_abs_difference": 9.918212890625e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "resid",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "conewise",
+   "variant": "m.patch",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 5,
+     "cells_run": 180,
+     "sweep_s": 8.723227376000068,
+     "wall_s": 8.723227376000068,
+     "fixed_s": 0.0,
+     "cpu_s": 17.168416,
+     "major_faults": 2,
+     "load_average": 1.92236328125
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 4,
+     "cells_run": 180,
+     "sweep_s": 6.563265535998653,
+     "wall_s": 6.563265535998653,
+     "fixed_s": 0.0,
+     "cpu_s": 12.956805000000001,
+     "major_faults": 0,
+     "load_average": 1.9072265625
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 3,
+     "cells_run": 180,
+     "sweep_s": 8.36506320800072,
+     "wall_s": 8.36506320800072,
+     "fixed_s": 0.0,
+     "cpu_s": 16.426611000000005,
+     "major_faults": 0,
+     "load_average": 1.9609375
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 2,
+     "cells_run": 180,
+     "sweep_s": 6.8467583150013525,
+     "wall_s": 6.8467583150013525,
+     "fixed_s": 0.0,
+     "cpu_s": 13.636817999999986,
+     "major_faults": 0,
+     "load_average": 1.9296875
+    }
+   ],
+   "plan": {
+    "n_cells": 180,
+    "n_examples": 8,
+    "no_op": 206,
+    "dead": 0,
+    "naive_work": 259200,
+    "work": 56592
+   },
+   "memory_mb": {
+    "idle_private": 321.83203125,
+    "sweep_extra": 148.40625,
+    "peak_rss": 1054.32421875
+   },
+   "cells_run": 180,
+   "extrapolated": false,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 6.8467583150013525,
+    "min": 6.563265535998653,
+    "max": 8.36506320800072
+   },
+   "largest_value": 10.252845764160156,
+   "agreement": {
+    "cells_compared": 45,
+    "max_abs_difference": 2.288818359375e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "z",
+   "grid": [
+    12,
+    12
+   ],
+   "cells": 144,
+   "contender": "hf-hooks",
+   "variant": "one forward pass per cell",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 0,
+     "cells_run": 60,
+     "sweep_s": 30.69035675799787,
+     "wall_s": 12.887430000999302,
+     "fixed_s": 0.1710537460003252,
+     "cpu_s": 25.687271000000003,
+     "major_faults": 0,
+     "load_average": 1.97119140625
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 5,
+     "cells_run": 36,
+     "sweep_s": 24.71411613500095,
+     "wall_s": 6.329649575000076,
+     "fixed_s": 0.20149405499978457,
+     "cpu_s": 12.594697999999998,
+     "major_faults": 0,
+     "load_average": 1.99755859375
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 4,
+     "cells_run": 36,
+     "sweep_s": 29.305026885998814,
+     "wall_s": 7.474703301999398,
+     "fixed_s": 0.19792877399959252,
+     "cpu_s": 14.87670900000003,
+     "major_faults": 0,
+     "load_average": 1.962890625
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 3,
+     "cells_run": 36,
+     "sweep_s": 30.455965237999408,
+     "wall_s": 7.7731422140004724,
+     "fixed_s": 0.21220120600082737,
+     "cpu_s": 15.483000000000018,
+     "major_faults": 0,
+     "load_average": 1.98291015625
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 320.30859375,
+    "sweep_extra": 15.5390625,
+    "peak_rss": 916.7890625
+   },
+   "cells_run": 36,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 29.305026885998814,
+    "min": 24.71411613500095,
+    "max": 30.455965237999408
+   },
+   "largest_value": 9.176864624023438
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "z",
+   "grid": [
+    12,
+    12
+   ],
+   "cells": 144,
+   "contender": "hf-hooks-batched",
+   "variant": "8 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 1,
+     "cells_run": 72,
+     "sweep_s": 21.401259109999955,
+     "wall_s": 10.80237995599964,
+     "fixed_s": 0.20350080199932563,
+     "cpu_s": 21.318585999999996,
+     "major_faults": 0,
+     "load_average": 1.97607421875
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 60,
+     "sweep_s": 17.521169181198275,
+     "wall_s": 7.4107817289987,
+     "fixed_s": 0.18907640599900333,
+     "cpu_s": 14.737438000000015,
+     "major_faults": 0,
+     "load_average": 1.9921875
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 5,
+     "cells_run": 60,
+     "sweep_s": 23.422535066597995,
+     "wall_s": 9.889902128999893,
+     "fixed_s": 0.2237357450012496,
+     "cpu_s": 19.560963000000026,
+     "major_faults": 0,
+     "load_average": 1.96923828125
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 4,
+     "cells_run": 60,
+     "sweep_s": 23.698037082600422,
+     "wall_s": 9.996358590000455,
+     "fixed_s": 0.20944538100047794,
+     "cpu_s": 19.723674000000006,
+     "major_faults": 0,
+     "load_average": 1.98583984375
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 365.46875,
+    "sweep_extra": 91.51953125,
+    "peak_rss": 1037.8203125
+   },
+   "cells_run": 60,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 23.422535066597995,
+    "min": 17.521169181198275,
+    "max": 23.698037082600422
+   },
+   "largest_value": 11.105438232421875,
+   "agreement": {
+    "cells_compared": 36,
+    "max_abs_difference": 8.392333984375e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "z",
+   "grid": [
+    12,
+    12
+   ],
+   "cells": 144,
+   "contender": "transformer_lens",
+   "variant": "run_with_hooks, 4 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 2,
+     "cells_run": 72,
+     "sweep_s": 23.13503922900236,
+     "wall_s": 11.695724896000684,
+     "fixed_s": 0.2564105629990081,
+     "cpu_s": 23.259437999999985,
+     "major_faults": 0,
+     "load_average": 1.97998046875
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 1,
+     "cells_run": 60,
+     "sweep_s": 20.363872337200156,
+     "wall_s": 8.604781142999855,
+     "fixed_s": 0.20543028999964008,
+     "cpu_s": 17.068709999999992,
+     "major_faults": 0,
+     "load_average": 1.994140625
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 60,
+     "sweep_s": 25.11456541320149,
+     "wall_s": 10.622111944001517,
+     "fixed_s": 0.27035946600153693,
+     "cpu_s": 21.089668000000007,
+     "major_faults": 0,
+     "load_average": 1.9306640625
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 5,
+     "cells_run": 60,
+     "sweep_s": 20.312867191202532,
+     "wall_s": 8.638181325000915,
+     "fixed_s": 0.2991199919997598,
+     "cpu_s": 17.141179000000008,
+     "major_faults": 0,
+     "load_average": 1.91455078125
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 447.69140625,
+    "sweep_extra": 70.8828125,
+    "peak_rss": 1142.73828125
+   },
+   "cells_run": 60,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 20.363872337200156,
+    "min": 20.312867191202532,
+    "max": 25.11456541320149
+   },
+   "largest_value": 11.105445861816406,
+   "agreement": {
+    "cells_compared": 36,
+    "max_abs_difference": 9.918212890625e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "z",
+   "grid": [
+    12,
+    12
+   ],
+   "cells": 144,
+   "contender": "nnsight",
+   "variant": "8 invokes per trace",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 3,
+     "cells_run": 84,
+     "sweep_s": 19.757222735858573,
+     "wall_s": 11.60318146300051,
+     "fixed_s": 0.18752368099922023,
+     "cpu_s": 23.044922000000025,
+     "major_faults": 0,
+     "load_average": 1.98486328125
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 2,
+     "cells_run": 72,
+     "sweep_s": 25.35888344600062,
+     "wall_s": 12.794558224000866,
+     "fixed_s": 0.23023300200111407,
+     "cpu_s": 25.24352700000001,
+     "major_faults": 0,
+     "load_average": 1.99560546875
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 1,
+     "cells_run": 72,
+     "sweep_s": 19.610810199001207,
+     "wall_s": 9.884745937000844,
+     "fixed_s": 0.15868167500048003,
+     "cpu_s": 19.631224000000024,
+     "major_faults": 0,
+     "load_average": 1.94189453125
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 72,
+     "sweep_s": 16.778629170001295,
+     "wall_s": 8.493946951000908,
+     "fixed_s": 0.20926473200051987,
+     "cpu_s": 16.856874999999995,
+     "major_faults": 0,
+     "load_average": 1.97216796875
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 368.10546875,
+    "sweep_extra": 91.34375,
+    "peak_rss": 1044.05078125
+   },
+   "cells_run": 72,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 19.610810199001207,
+    "min": 16.778629170001295,
+    "max": 25.35888344600062
+   },
+   "largest_value": 11.105438232421875,
+   "agreement": {
+    "cells_compared": 36,
+    "max_abs_difference": 8.392333984375e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "z",
+   "grid": [
+    12,
+    12
+   ],
+   "cells": 144,
+   "contender": "pyvene",
+   "variant": "recorded source, 16 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 4,
+     "cells_run": 84,
+     "sweep_s": 26.57718984114295,
+     "wall_s": 15.599392658999932,
+     "fixed_s": 0.23047660399970482,
+     "cpu_s": 31.076713999999996,
+     "major_faults": 0,
+     "load_average": 1.9892578125
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 3,
+     "cells_run": 48,
+     "sweep_s": 18.78465163299734,
+     "wall_s": 6.409893026999271,
+     "fixed_s": 0.22251372400023683,
+     "cpu_s": 12.627084999999997,
+     "major_faults": 0,
+     "load_average": 1.99609375
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 2,
+     "cells_run": 48,
+     "sweep_s": 18.22987319999993,
+     "wall_s": 6.213952187999894,
+     "fixed_s": 0.20599168199987616,
+     "cpu_s": 12.303255999999983,
+     "major_faults": 0,
+     "load_average": 1.94677734375
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 1,
+     "cells_run": 48,
+     "sweep_s": 17.54591969199828,
+     "wall_s": 5.979069588000129,
+     "fixed_s": 0.1956445360010548,
+     "cpu_s": 11.77289999999999,
+     "major_faults": 0,
+     "load_average": 1.97705078125
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 402.55078125,
+    "sweep_extra": 152.96875,
+    "peak_rss": 1142.390625
+   },
+   "cells_run": 48,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 18.22987319999993,
+    "min": 17.54591969199828,
+    "max": 18.78465163299734
+   },
+   "largest_value": 9.176849365234375,
+   "agreement": {
+    "cells_compared": 36,
+    "max_abs_difference": 8.392333984375e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "z",
+   "grid": [
+    12,
+    12
+   ],
+   "cells": 144,
+   "contender": "conewise",
+   "variant": "m.patch",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 5,
+     "cells_run": 144,
+     "sweep_s": 9.974002472999928,
+     "wall_s": 9.974002472999928,
+     "fixed_s": 0.0,
+     "cpu_s": 19.828291000000004,
+     "major_faults": 0,
+     "load_average": 1.9912109375
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 4,
+     "cells_run": 144,
+     "sweep_s": 10.154322117999982,
+     "wall_s": 10.154322117999982,
+     "fixed_s": 0.0,
+     "cpu_s": 19.936307999999986,
+     "major_faults": 0,
+     "load_average": 1.9970703125
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 3,
+     "cells_run": 144,
+     "sweep_s": 10.544764409998606,
+     "wall_s": 10.544764409998606,
+     "fixed_s": 0.0,
+     "cpu_s": 20.922840000000004,
+     "major_faults": 0,
+     "load_average": 1.95556640625
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 2,
+     "cells_run": 144,
+     "sweep_s": 9.540134617998774,
+     "wall_s": 9.540134617998774,
+     "fixed_s": 0.0,
+     "cpu_s": 18.96308100000001,
+     "major_faults": 0,
+     "load_average": 1.98095703125
+    }
+   ],
+   "plan": {
+    "n_cells": 144,
+    "n_examples": 8,
+    "no_op": 0,
+    "dead": 0,
+    "naive_work": 207360,
+    "work": 102960
+   },
+   "memory_mb": {
+    "idle_private": 342.68359375,
+    "sweep_extra": 154.88671875,
+    "peak_rss": 1081.65625
+   },
+   "cells_run": 144,
+   "extrapolated": false,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 10.154322117999982,
+    "min": 9.540134617998774,
+    "max": 10.544764409998606
+   },
+   "largest_value": 13.791938781738281,
+   "agreement": {
+    "cells_compared": 36,
+    "max_abs_difference": 3.814697265625e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "mlp",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "hf-hooks",
+   "variant": "one forward pass per cell",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 0,
+     "cells_run": 60,
+     "sweep_s": 31.923496536004677,
+     "wall_s": 10.747087586001726,
+     "fixed_s": 0.1588831110002502,
+     "cpu_s": 21.388314000000022,
+     "major_faults": 0,
+     "load_average": 1.92822265625
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 5,
+     "cells_run": 45,
+     "sweep_s": 26.26921875500011,
+     "wall_s": 6.694541644999845,
+     "fixed_s": 0.16964927499975602,
+     "cpu_s": 13.344088000000028,
+     "major_faults": 0,
+     "load_average": 1.9892578125
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 4,
+     "cells_run": 45,
+     "sweep_s": 26.48797754399675,
+     "wall_s": 6.729947333999007,
+     "fixed_s": 0.14393726399976003,
+     "cpu_s": 13.420611000000015,
+     "major_faults": 0,
+     "load_average": 1.9951171875
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 3,
+     "cells_run": 45,
+     "sweep_s": 28.494229177995294,
+     "wall_s": 7.264842640999632,
+     "fixed_s": 0.18838046200107783,
+     "cpu_s": 14.476891000000006,
+     "major_faults": 0,
+     "load_average": 2.04931640625
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 320.30859375,
+    "sweep_extra": 15.89453125,
+    "peak_rss": 917.14453125
+   },
+   "cells_run": 45,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 26.48797754399675,
+    "min": 26.26921875500011,
+    "max": 28.494229177995294
+   },
+   "largest_value": 9.018150329589844
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "mlp",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "hf-hooks-batched",
+   "variant": "8 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 1,
+     "cells_run": 75,
+     "sweep_s": 26.463631216197975,
+     "wall_s": 11.154694666998694,
+     "fixed_s": 0.21973998899920844,
+     "cpu_s": 22.005264000000007,
+     "major_faults": 0,
+     "load_average": 1.9443359375
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 60,
+     "sweep_s": 21.4125901339994,
+     "wall_s": 7.247180899999876,
+     "fixed_s": 0.16447628300011274,
+     "cpu_s": 14.43230199999999,
+     "major_faults": 0,
+     "load_average": 1.97509765625
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 5,
+     "cells_run": 60,
+     "sweep_s": 22.772630579998804,
+     "wall_s": 7.711393831999885,
+     "fixed_s": 0.18077545800042571,
+     "cpu_s": 15.277810999999971,
+     "major_faults": 0,
+     "load_average": 1.99560546875
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 4,
+     "cells_run": 60,
+     "sweep_s": 19.75025368200295,
+     "wall_s": 6.677332610001031,
+     "fixed_s": 0.14087207400007173,
+     "cpu_s": 13.28465900000001,
+     "major_faults": 0,
+     "load_average": 2.041015625
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 365.484375,
+    "sweep_extra": 92.36328125,
+    "peak_rss": 1038.6796875
+   },
+   "cells_run": 60,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 21.4125901339994,
+    "min": 19.75025368200295,
+    "max": 22.772630579998804
+   },
+   "largest_value": 9.076919555664062,
+   "agreement": {
+    "cells_compared": 45,
+    "max_abs_difference": 8.392333984375e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "mlp",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "transformer_lens",
+   "variant": "run_with_hooks, 4 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 2,
+     "cells_run": 60,
+     "sweep_s": 34.20182708000175,
+     "wall_s": 11.541410100000576,
+     "fixed_s": 0.21120160999998916,
+     "cpu_s": 22.945074,
+     "major_faults": 0,
+     "load_average": 1.95361328125
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 1,
+     "cells_run": 45,
+     "sweep_s": 26.200303472001906,
+     "wall_s": 6.759539758999381,
+     "fixed_s": 0.2792851879985392,
+     "cpu_s": 13.434264999999986,
+     "major_faults": 0,
+     "load_average": 1.9775390625
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 45,
+     "sweep_s": 24.388239813002656,
+     "wall_s": 6.246864225000536,
+     "fixed_s": 0.19973902899982932,
+     "cpu_s": 12.44100999999997,
+     "major_faults": 0,
+     "load_average": 1.990234375
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 5,
+     "cells_run": 45,
+     "sweep_s": 21.81620330000078,
+     "wall_s": 5.591970677000063,
+     "fixed_s": 0.18389313599982415,
+     "cpu_s": 11.149041999999994,
+     "major_faults": 0,
+     "load_average": 2.03759765625
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 447.7109375,
+    "sweep_extra": 64.18359375,
+    "peak_rss": 1136.05859375
+   },
+   "cells_run": 45,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 24.388239813002656,
+    "min": 21.81620330000078,
+    "max": 26.200303472001906
+   },
+   "largest_value": 9.018119812011719,
+   "agreement": {
+    "cells_compared": 45,
+    "max_abs_difference": 9.918212890625e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "mlp",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "nnsight",
+   "variant": "8 invokes per trace",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 3,
+     "cells_run": 75,
+     "sweep_s": 21.810635801600803,
+     "wall_s": 9.19658956800049,
+     "fixed_s": 0.18655654400026833,
+     "cpu_s": 18.268105000000034,
+     "major_faults": 0,
+     "load_average": 1.9609375
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 2,
+     "cells_run": 75,
+     "sweep_s": 23.352329149601065,
+     "wall_s": 9.840256703000705,
+     "fixed_s": 0.18877638400044816,
+     "cpu_s": 19.56383700000002,
+     "major_faults": 0,
+     "load_average": 1.9814453125
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 1,
+     "cells_run": 75,
+     "sweep_s": 19.543801442398397,
+     "wall_s": 8.233667319000233,
+     "fixed_s": 0.1550000880015432,
+     "cpu_s": 16.408558,
+     "major_faults": 0,
+     "load_average": 1.9921875
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 75,
+     "sweep_s": 21.638096462597606,
+     "wall_s": 9.10063125799934,
+     "fixed_s": 0.14529896900057793,
+     "cpu_s": 18.026678999999966,
+     "major_faults": 0,
+     "load_average": 2.06982421875
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 368.13671875,
+    "sweep_extra": 96.91796875,
+    "peak_rss": 1049.65625
+   },
+   "cells_run": 75,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 21.638096462597606,
+    "min": 19.543801442398397,
+    "max": 23.352329149601065
+   },
+   "largest_value": 9.076919555664062,
+   "agreement": {
+    "cells_compared": 45,
+    "max_abs_difference": 8.392333984375e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "mlp",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "pyvene",
+   "variant": "recorded source, 16 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 4,
+     "cells_run": 75,
+     "sweep_s": 25.681921534400317,
+     "wall_s": 10.803087829001015,
+     "fixed_s": 0.17534946800151374,
+     "cpu_s": 21.326424,
+     "major_faults": 0,
+     "load_average": 1.96728515625
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 3,
+     "cells_run": 60,
+     "sweep_s": 19.84583336399919,
+     "wall_s": 6.722877485999561,
+     "fixed_s": 0.16139954699974624,
+     "cpu_s": 13.328178000000008,
+     "major_faults": 0,
+     "load_average": 1.98486328125
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 2,
+     "cells_run": 60,
+     "sweep_s": 23.502814017001583,
+     "wall_s": 7.940826713000206,
+     "fixed_s": 0.15983306099951733,
+     "cpu_s": 15.500422999999993,
+     "major_faults": 0,
+     "load_average": 1.9931640625
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 1,
+     "cells_run": 60,
+     "sweep_s": 18.816414875998817,
+     "wall_s": 6.372616811999251,
+     "fixed_s": 0.1507177799994679,
+     "cpu_s": 12.665828999999992,
+     "major_faults": 0,
+     "load_average": 2.05859375
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 402.56640625,
+    "sweep_extra": 186.484375,
+    "peak_rss": 1175.921875
+   },
+   "cells_run": 60,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 19.84583336399919,
+    "min": 18.816414875998817,
+    "max": 23.502814017001583
+   },
+   "largest_value": 9.076919555664062,
+   "agreement": {
+    "cells_compared": 45,
+    "max_abs_difference": 8.392333984375e-05,
+    "ok": true
+   }
+  },
+  {
+   "model": "openai-community/gpt2",
+   "workload": "mlp",
+   "grid": [
+    12,
+    15
+   ],
+   "cells": 180,
+   "contender": "conewise",
+   "variant": "m.patch",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 5,
+     "cells_run": 180,
+     "sweep_s": 7.3343494450000435,
+     "wall_s": 7.3343494450000435,
+     "fixed_s": 0.0,
+     "cpu_s": 14.514861999999988,
+     "major_faults": 0,
+     "load_average": 1.97265625
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 4,
+     "cells_run": 180,
+     "sweep_s": 7.244986666999466,
+     "wall_s": 7.244986666999466,
+     "fixed_s": 0.0,
+     "cpu_s": 14.351866000000008,
+     "major_faults": 0,
+     "load_average": 1.986328125
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 3,
+     "cells_run": 180,
+     "sweep_s": 5.447711469998467,
+     "wall_s": 5.447711469998467,
+     "fixed_s": 0.0,
+     "cpu_s": 10.849684999999976,
+     "major_faults": 0,
+     "load_average": 1.994140625
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 2,
+     "cells_run": 180,
+     "sweep_s": 6.601262555001085,
+     "wall_s": 6.601262555001085,
+     "fixed_s": 0.0,
+     "cpu_s": 13.099241000000013,
+     "major_faults": 0,
+     "load_average": 2.0537109375
+    }
+   ],
+   "plan": {
+    "n_cells": 180,
+    "n_examples": 8,
+    "no_op": 120,
+    "dead": 102,
+    "naive_work": 259200,
+    "work": 62532
+   },
+   "memory_mb": {
+    "idle_private": 342.765625,
+    "sweep_extra": 156.64453125,
+    "peak_rss": 1083.49609375
+   },
+   "cells_run": 180,
+   "extrapolated": false,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 6.601262555001085,
+    "min": 5.447711469998467,
+    "max": 7.244986666999466
+   },
+   "largest_value": 9.076919555664062,
+   "agreement": {
+    "cells_compared": 45,
+    "max_abs_difference": 2.288818359375e-05,
+    "ok": true
+   }
+  }
+ ],
+ "minutes": 13.9
+}
