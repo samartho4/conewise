@@ -355,14 +355,14 @@ class Model:
             r["effect"] = round(v, 4)
         return sorted(rows, key=lambda r: -abs(r["effect"]))
 
-    def circuit(self, pair: Pair, size: float = 0.01, objective: str = "match", *, steps: int = 50, seed: int = 0,
-                progress=None) -> "Circuit":  # fmt: skip
+    def circuit(self, pair: Pair, size: float = 0.01, objective: str = "match", *, steps: Optional[int] = None,
+                seed: int = 0, progress=None) -> "Circuit":  # fmt: skip
         """Find a small set of edges that carries a behaviour.  ``size`` is the share of all edges it may use.
 
-        ``pair`` should hold a few dozen prompts or more.  ``objective="match"`` looks for a circuit with the
-        logit difference of the model, ``"maximise"`` for the one with the largest.  More ``steps`` give better
-        circuits.  ``progress=print`` shows how far it is.  The search works on a copy of the weights, which is
-        kept for the next call.
+        ``pair`` should hold a few dozen prompts or more.  ``objective="match"`` looks for a circuit that has the
+        logit difference of the model on every prompt, ``"maximise"`` for the one with the largest.  More
+        ``steps`` give better circuits (see :func:`~conewise.circuits.find_circuit`).  ``progress=print`` shows how
+        far it is.  The search works on a copy of the weights, which is kept for the next call.
         """
         from .circuits import find_circuit
         from .edges import EdgeKernel, PairBatch, fast_dtype

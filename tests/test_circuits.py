@@ -1,4 +1,4 @@
-"""Circuit search on tiny models: budgets, objectives, reproducibility and resuming."""
+"""Circuit search on tiny models: budgets, reproducibility and resuming."""
 
 import pytest
 import torch
@@ -41,27 +41,22 @@ def test_one_step_attribution_is_the_gradient_at_the_full_model(problem):
     torch.testing.assert_close(attribute_edges(k, train, limit=4), g, atol=1e-5, rtol=1e-3)
 
 
-@pytest.mark.parametrize("objective", ["maximise", "match"])
-def test_respects_budgets_and_beats_one_shot_attribution(problem, objective):
+def test_respects_budgets_and_beats_one_shot_attribution(problem):
     k = problem[0]
-    s = search(problem, objective=objective, steps=40)
+    s = search(problem, steps=40)
     found = s.run()
     one_shot = {c.size: c for c in s.state.candidates[: len(SIZES)]}
     assert sorted(found) == sorted(SIZES)
     for size, mask in found.items():
         assert mask.sum() <= budget(k.layout, size) and not (mask & ~k.layout.real).any()
-        assert s.evaluate(mask, size).value >= one_shot[size].value - 1e-5
-    best = s.evaluate(found[0.5], 0.5)
-    if objective == "maximise":
-        assert best.faithfulness > 1.2 * one_shot[0.5].faithfulness
-    else:
-        assert abs(1 - best.faithfulness) < 0.05
+        assert s.evaluate(mask, size).faithfulness >= one_shot[size].faithfulness - 1e-5
+    assert s.evaluate(found[0.5], 0.5).faithfulness > 1.2 * one_shot[0.5].faithfulness
 
 
 def test_larger_budgets_never_score_worse(problem):
     s = search(problem, steps=8)
     found = s.run()
-    values = [s.evaluate(found[p], p).value for p in sorted(found)]
+    values = [s.evaluate(found[p], p).faithfulness for p in sorted(found)]
     assert all(b >= a - 1e-5 for a, b in zip(values, values[1:]))
 
 
@@ -92,9 +87,9 @@ def test_resuming_from_a_checkpoint_gives_the_same_result(problem, tmp_path):
 
 
 def test_bad_settings_are_refused(problem):
-    with pytest.raises(ValueError, match="objective"):
-        search(problem, objective="nope")
     k, train, valid = problem
+    with pytest.raises(ValueError, match="objective"):
+        cw.find_circuit(k, train, 0.1, "nope")
     with pytest.raises(ValueError, match="large to small"):
         CircuitSearch(k, train, valid, SearchConfig(sizes=(0.1, 0.5)))
 
@@ -113,7 +108,7 @@ def pair():
 def test_a_circuit_in_one_call(pair):
     m, p = pair
     lines = []
-    c = m.circuit(p, 0.1, steps=20, progress=lines.append)
+    c = m.circuit(p, 0.1, steps=3, progress=lines.append)
     lay = c.layout
     assert 0 < len(c) <= budget(lay, 0.1) and c.held_out and c.prompts == 8 and lines
     edges = c.edges()
@@ -128,7 +123,7 @@ def test_a_circuit_in_one_call(pair):
 
 def test_the_faithfulness_of_a_circuit_can_be_checked_by_hand(pair):
     m, p = pair
-    c = m.circuit(p.__class__(p.clean[:6], p.corrupt[:6], p.read[:6], cw.logit_diff(*p.metric.tokens[:6].T)), 0.2, steps=20)
+    c = m.circuit(p.__class__(p.clean[:6], p.corrupt[:6], p.read[:6], cw.logit_diff(*p.metric.tokens[:6].T)), 0.2, steps=3)
     assert not c.held_out and c.prompts == 6  # too few prompts to hold some out
     k = cw.EdgeKernel.from_hf(m.hf)
     b = cw.PairBatch(p.clean[:6], p.corrupt[:6], p.read[:6], p.metric.tokens[:6])
@@ -144,3 +139,30 @@ def test_circuit_refuses_what_it_cannot_do(pair):
         m.circuit(p, 5)
     with pytest.raises(ValueError, match="less than one edge"):
         m.circuit(p, 1e-6)
+
+
+def test_a_search_can_go_on_from_finished_circuits(problem, tmp_path):
+    k, train, valid = problem
+    short = search(problem, steps=6)
+    found = short.run()
+    config = SearchConfig(sizes=SIZES, batch_size=8, steps=30)
+    longer = CircuitSearch(k, train, valid, config, start=found)
+    better = longer.run()
+    for size, mask in better.items():
+        assert mask.sum() <= budget(k.layout, size)
+        assert longer.evaluate(mask, size).faithfulness >= longer.evaluate(found[size], size).faithfulness - 1e-5
+    assert longer.evaluate(better[0.2], 0.2).faithfulness > longer.evaluate(found[0.2], 0.2).faithfulness
+    assert len(longer.state.log) == 90  # every size got its steps
+    # Interrupted and resumed, it ends at the same circuits.
+    path = tmp_path / "s.ckpt"
+    first = CircuitSearch(k, train, valid, config, path, start=found)
+
+    def stop(message):
+        if message.startswith("size 0.2") and "done" in message:
+            raise InterruptedError
+
+    first.progress = stop
+    with pytest.raises(InterruptedError):
+        first.run()
+    again = CircuitSearch(k, train, valid, config, path, start=found).run()
+    assert all(torch.equal(again[p], better[p]) for p in better)

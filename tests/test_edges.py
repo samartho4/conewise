@@ -7,7 +7,7 @@ import conewise as cw
 
 from .models import tiny
 
-FAMILIES = ("gpt2", "llama", "mistral", "qwen2", "qwen3", "gpt_neox")
+FAMILIES = ("gpt2", "llama", "mistral", "qwen2", "qwen3", "gemma2", "gpt_neox")
 
 
 def batch(vocab, n=5, t=9, first=4, lengths=(9, 8, 9, 7, 8), seed=0):
@@ -73,24 +73,35 @@ def reference_edge_patching(model_kernel, mask, b):
             c, s = k.rotary(torch.zeros(1), torch.arange(T)[None])
             rope = (c[0].double(), s[0].double())
 
+        def post(blk, x):
+            return x if blk.post is None else x / (x.pow(2).mean(-1, keepdim=True) + blk.eps).sqrt() * W(blk.post)
+
         def attend(blk, q, kk, v):
             if blk.core is not None:
                 q, kk = blk.core[0](q.float()).double(), blk.core[1](kk.float()).double()
             if rope is not None:
                 q, kk = k._rotate(q, rope), k._rotate(kk, rope)
-            a = (q @ kk.T) / q.shape[-1] ** 0.5
+            a = (q @ kk.T) * (blk.scale or q.shape[-1] ** -0.5)
+            a = a if blk.softcap is None else blk.softcap * torch.tanh(a / blk.softcap)
             return a.masked_fill(~torch.ones(T, T, dtype=torch.bool).tril(), -torch.inf).softmax(-1) @ v
 
         def run(ids, other=None):
             """Outputs of every source; with ``other`` each input mixes current and counterfactual sources."""
-            acts = [W(k.W_E[ids[:T]])]
+            acts = [W(k.W_E[ids[:T]]) * k.embed_scale]
             extra = W(k.W_pos[:T]) if k.W_pos is not None else torch.zeros(T, d, dtype=torch.float64)
 
             def read(col, n, bias):
-                x = extra + bias
+                x, heads = extra + bias, 0
                 for s in range(n):
                     m = 1.0 if other is None else float(mask[s, col])
-                    x = x + (m * acts[s] + (1 - m) * other[s] if other is not None else acts[s])
+                    mixed = m * acts[s] + (1 - m) * other[s] if other is not None else acts[s]
+                    l, unit = (-1, 0) if s == 0 else divmod(s - 1, lay.n_heads + 1)
+                    if s == 0 or unit == lay.n_heads:
+                        x = x + mixed
+                    else:  # the heads of a layer are added up before they are normalised
+                        heads = heads + mixed
+                        if unit == lay.n_heads - 1:
+                            x, heads = x + post(k.attn[l], heads), 0
                 return x
 
             bias = torch.zeros(d, dtype=torch.float64)
@@ -105,7 +116,7 @@ def reference_edge_patching(model_kernel, mask, b):
                 acts += new
                 blk = k.mlp[l]
                 x = read(lay.mlp_dst(l).start, lay.upstream_of_mlp(l), bias if lay.parallel else bias + attn_bias)
-                acts.append(blk.core(norm(blk, x) @ W(blk.W_in[0]) + W(blk.b_in[0])) @ W(blk.W_out[0]))
+                acts.append(post(blk, blk.core(norm(blk, x) @ W(blk.W_in[0]) + W(blk.b_in[0])) @ W(blk.W_out[0])))
                 bias = bias + attn_bias + (0 if blk.b_out is None else W(blk.b_out))
             return acts, read(lay.n_dst - 1, lay.n_src, bias)[-1]
 
@@ -172,5 +183,5 @@ def test_identical_prompts_are_handled():
 
 
 def test_unsupported_family_is_refused():
-    with pytest.raises(cw.UnsupportedArchitecture, match="gemma2"):
-        cw.EdgeKernel.from_hf(tiny("gemma2"))
+    with pytest.raises(cw.UnsupportedArchitecture, match="olmo2"):
+        cw.EdgeKernel.from_hf(tiny("olmo2"))

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 # This module is imported for every command, so nothing heavy is imported at the top.
-MODELS = ("gpt2", "qwen2.5", "llama3")
+MODELS = ("gpt2", "qwen2.5", "gemma2", "llama3")
 TASKS = ("ioi", "mcqa", "arithmetic_addition", "arithmetic_subtraction", "arc_easy", "arc_challenge")
 
 Outcome = tuple[int, Any, str]
@@ -61,14 +61,23 @@ def _search(args: argparse.Namespace) -> Outcome:
     from . import mib
     from .circuits import CircuitSearch, SearchConfig
     from .edges import fast_dtype
+    from .match import MatchConfig, MatchSearch
 
     kernel, tokenizer = _load(args, torch.float32 if args.full_precision else fast_dtype(args.device))
     train, valid = (mib.load_pairs(args.task, split, tokenizer) for split in ("train", "validation"))
-    steps = args.steps[0] if len(args.steps) == 1 else args.steps
-    if not isinstance(steps, int) and len(steps) != len(mib.FRACTIONS):
+    steps = args.steps or [8 if args.objective == "match" else 200]
+    if len(steps) not in (1, len(mib.FRACTIONS)):
         raise ValueError(f"--steps takes one number or {len(mib.FRACTIONS)}, from the largest circuit to the smallest")
-    config = SearchConfig(objective=args.objective, steps=steps, batch_size=args.batch_size, seed=args.seed)
-    search = CircuitSearch(kernel, train, valid, config, args.checkpoint, lambda line: print(line, file=sys.stderr, flush=True))
+    steps = steps[0] if len(steps) == 1 else steps
+
+    def progress(line: str) -> None:
+        print(line, file=sys.stderr, flush=True)
+
+    if args.objective == "match":
+        search = MatchSearch(kernel, train, MatchConfig(rounds=steps, seed=args.seed), args.checkpoint, progress)
+    else:
+        config = SearchConfig(steps=steps, batch_size=args.batch_size, seed=args.seed)
+        search = CircuitSearch(kernel, train, valid, config, args.checkpoint, progress)
     found = search.run()
     files = mib.save_circuits(args.out, found, kernel.layout, kernel.d_model)
     data = {
@@ -107,8 +116,10 @@ def add_parser(commands: Any) -> None:
     p = action("search", _search, "search circuits of all nine sizes")
     p.add_argument("--objective", choices=("maximise", "match"), default="match", help="maximise: CPR; match: CMD (default)")
     p.add_argument("--out", required=True, help="folder for the circuits")
-    p.add_argument("--steps", type=int, nargs="+", default=[200], help="gradient steps per size (default: %(default)s)")
-    p.add_argument("--batch-size", type=int, default=16)
+    p.add_argument(
+        "--steps", type=int, nargs="+", help="effort per size: gradient steps for maximise (200), rounds of swaps for match (8)"
+    )
+    p.add_argument("--batch-size", type=int, default=16, help="prompts per gradient step, for maximise (default: %(default)s)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--checkpoint", help="file to save progress in; run the same command again to resume")
     p.add_argument("--full-precision", action="store_true", help="float32 matrix products, also where bfloat16 is quicker")

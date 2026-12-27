@@ -99,7 +99,7 @@ def load_pairs(task: str, split: str, tokenizer, limit: Optional[int] = None) ->
     def ids(text):
         return tokenizer(text, add_special_tokens=False)["input_ids"]
 
-    found = []
+    found, kinds_found = [], []  # kind: the sentence template, or the position of the right answer
     for row in rows:
         r = _READERS[task](row, lambda t: len(ids(t)), lambda t: ids(t)[0])
         if r is not None:
@@ -107,6 +107,7 @@ def load_pairs(task: str, split: str, tokenizer, limit: Optional[int] = None) ->
             if len(a) != len(b):
                 raise ValueError(f"prompt and counterfactual differ in length: {r[0]!r}")
             found.append((a, b, r[2], r[3]))
+            kinds_found.append(str(row.get("template") or row.get("answerKey")))
         if limit is not None and len(found) == limit:
             break
     pad = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
@@ -116,7 +117,9 @@ def load_pairs(task: str, split: str, tokenizer, limit: Optional[int] = None) ->
     for i, (a, b, *_) in enumerate(found):
         clean[i, : len(a)], corrupt[i, : len(b)] = torch.tensor(a), torch.tensor(b)
     last = torch.tensor([len(a) - 1 for a, *_ in found])
-    return PairBatch(clean, corrupt, last, torch.tensor([[right, wrong] for *_, right, wrong in found]))
+    kinds = sorted(set(kinds_found))
+    kind = torch.tensor([kinds.index(k) for k in kinds_found])
+    return PairBatch(clean, corrupt, last, torch.tensor([[right, wrong] for *_, right, wrong in found]), kind)
 
 
 # --------------------------------------------------------------------------------------------------

@@ -36,6 +36,8 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from .mixing import Mixer, PostNormMixer
+
 __all__ = ["CompiledCircuit", "EdgeLayout", "EdgeKernel", "PairBatch", "UnsupportedArchitecture", "fast_dtype"]
 
 
@@ -166,6 +168,9 @@ class _Block:
     W_out: Tensor  # [S, f, d]; S = H for attention, 1 for MLP
     b_out: Optional[Tensor]
     core: Optional[Callable]  # attention: query/key norms, if any; MLP: activation
+    post: Optional[Tensor] = None  # [d] gain of an RMSNorm on the block's output (Gemma 2)
+    scale: Optional[float] = None  # attention scores are multiplied by this; default 1 / sqrt(head size)
+    softcap: Optional[float] = None  # attention scores s become softcap * tanh(s / softcap)
 
 
 class _FinalNorm(NamedTuple):
@@ -180,14 +185,14 @@ class _FinalNorm(NamedTuple):
         return F.rms_norm(x, (x.shape[-1],), self.weight, self.eps)
 
 
-def _make_block(dtype, kind, norm: _FinalNorm, W_in, b_in, W_out, b_out, core) -> _Block:
+def _make_block(dtype, kind, norm: _FinalNorm, W_in, b_in, W_out, b_out, core, **more) -> _Block:
     W = W_in * norm.weight[None, :, None]
     b = torch.zeros(W.shape[0], 1, W.shape[2], dtype=W.dtype, device=W.device) if b_in is None else b_in.clone()
     if norm.bias is not None:
         b = b + torch.einsum("d,rde->re", norm.bias, W_in)[:, None]
     if norm.centered:
         W = W - W.mean(1, keepdim=True)  # (x - mean(x)) @ W == x @ (W - row mean of W)
-    return _Block(kind, norm.centered, norm.eps, W.contiguous().to(dtype), b, W_out.contiguous().to(dtype), b_out, core)
+    return _Block(kind, norm.centered, norm.eps, W.contiguous().to(dtype), b, W_out.contiguous().to(dtype), b_out, core, **more)
 
 
 def _split(w: Tensor, n: int) -> Tensor:
@@ -230,6 +235,7 @@ class PairBatch:
     corrupt: Tensor  # [N, T]
     last: Tensor  # [N] index of the position whose next-token logits are read
     answers: Tensor  # [N, 2] token ids: (correct, incorrect)
+    kind: Optional[Tensor] = None  # [N] optional: which kind of prompt each one is, for example its template
 
     def __len__(self) -> int:
         return self.clean.shape[0]
@@ -237,10 +243,12 @@ class PairBatch:
     def take(self, idx) -> "PairBatch":
         last = self.last[idx]
         t = int(last.max()) + 1
-        return replace(self, clean=self.clean[idx, :t], corrupt=self.corrupt[idx, :t], last=last, answers=self.answers[idx])
+        kind = None if self.kind is None else self.kind[idx]
+        return PairBatch(self.clean[idx, :t], self.corrupt[idx, :t], last, self.answers[idx], kind)
 
     def to(self, device) -> "PairBatch":
-        return PairBatch(*(t.to(device) for t in (self.clean, self.corrupt, self.last, self.answers)))
+        fields = (self.clean, self.corrupt, self.last, self.answers, self.kind)
+        return PairBatch(*(None if t is None else t.to(device) for t in fields))
 
     @cached_property
     def window(self) -> Tensor:
@@ -263,6 +271,8 @@ class _BlockBase(NamedTuple):
     y: Tensor  # [R, NW, e] after norm + linear
     o: Optional[Tensor]  # [S, NW, f] after the core; None for the MLP (cheap to recompute)
     s: Tensor  # [NW, 1] inverse norm
+    raw: Optional[Tensor] = None  # [NW, d] block output before its post-norm, if it has one
+    raw_s: Optional[Tensor] = None  # [NW, 1] inverse norm of that
 
 
 class Base(NamedTuple):
@@ -294,14 +304,16 @@ class EdgeKernel:
     it for search; use the default ``torch.float32`` for numbers you report.
     """
 
-    FAMILIES = ("gpt2", "llama", "mistral", "qwen2", "qwen3", "gpt_neox")
+    FAMILIES = ("gpt2", "llama", "mistral", "qwen2", "qwen3", "gemma2", "gpt_neox")
 
-    def __init__(self, layout, attn, mlp, embed, pos, rotary, final_norm, unembed, unembed_bias, dtype):
+    def __init__(self, layout, attn, mlp, embed, pos, rotary, final_norm, unembed, unembed_bias, dtype,
+                 embed_scale: float = 1.0, logit_cap: Optional[float] = None):  # fmt: skip
         self.layout: EdgeLayout = layout
         self.attn: list[_Block] = attn
         self.mlp: list[_Block] = mlp
         self.W_E, self.W_pos, self.rotary = embed, pos, rotary
         self.final_norm, self.W_U, self.b_U = final_norm, unembed, unembed_bias
+        self.embed_scale, self.logit_cap = embed_scale, logit_cap
         self.d_model = embed.shape[1]
         self.device = embed.device
         self.dtype = torch.float32  # nonlinear cores, norms and results
@@ -326,6 +338,8 @@ class EdgeKernel:
             return _FinalNorm(True, T_(n.weight), T_(n.bias), n.eps)
 
         def rms(n):
+            if kind == "gemma2" and n is not None:  # stores the gain minus one
+                return _FinalNorm(False, 1 + T_(n.weight), None, n.eps)
             return None if n is None else _FinalNorm(False, T_(n.weight), None, n.variance_epsilon)
 
         attn, mlp = [], []
@@ -345,7 +359,7 @@ class EdgeKernel:
             return cls(EdgeLayout(cfg.n_layer, H), attn, mlp, tr.wte.weight.detach(), T_(tr.wpe.weight), None,
                        ln(tr.ln_f), hf_model.lm_head.weight.detach(), None, dtype)  # fmt: skip
 
-        if kind in ("llama", "mistral", "qwen2", "qwen3"):
+        if kind in ("llama", "mistral", "qwen2", "qwen3", "gemma2"):
             tr, H, KV = hf_model.model, cfg.num_attention_heads, cfg.num_key_value_heads
             rep = H // KV
             if "sliding_attention" in (getattr(cfg, "layer_types", None) or ()) or (
@@ -353,8 +367,24 @@ class EdgeKernel:
             ):
                 if (getattr(cfg, "sliding_window", None) or 0) < 4096:
                     raise UnsupportedArchitecture("short sliding-window attention is not supported by the edge kernel")
+            scores, cap = {}, None
+            if kind == "gemma2":
+                scores, cap = (
+                    {"scale": cfg.query_pre_attn_scalar**-0.5, "softcap": cfg.attn_logit_softcapping},
+                    cfg.final_logit_softcapping,
+                )
             for b in tr.layers:
                 a, m = b.self_attn, b.mlp
+                norms = [b.input_layernorm, None, b.post_attention_layernorm, None]
+                if kind == "gemma2":
+                    norms = [
+                        b.input_layernorm,
+                        b.post_attention_layernorm,
+                        b.pre_feedforward_layernorm,
+                        b.post_feedforward_layernorm,
+                    ]
+                pre_attn, post_attn, pre_mlp, post_mlp = map(rms, norms)
+                post_attn, post_mlp = (None if n is None else n.weight for n in (post_attn, post_mlp))
 
                 def pack(linear, n, r):
                     w = _split(T_(linear.weight).t(), n).repeat_interleave(r, 0)
@@ -365,15 +395,17 @@ class EdgeKernel:
                 w, bias = (torch.cat(t) for t in zip(*parts))
                 wo = T_(a.o_proj.weight).t().reshape(H, -1, cfg.hidden_size)
                 qk = (rms(getattr(a, "q_norm", None)), rms(getattr(a, "k_norm", None)))
-                attn.append(_make_block(dtype, "attn", rms(b.input_layernorm), w, bias, wo, T_(a.o_proj.bias),
-                                        qk if qk[0] is not None else None))  # fmt: skip
+                attn.append(_make_block(dtype, "attn", pre_attn, w, bias, wo, T_(a.o_proj.bias),
+                                        qk if qk[0] is not None else None, post=post_attn, **scores))  # fmt: skip
                 win = torch.cat([T_(m.gate_proj.weight), T_(m.up_proj.weight)]).t()[None]
                 bin_ = None if m.gate_proj.bias is None else torch.cat([T_(m.gate_proj.bias), T_(m.up_proj.bias)])[None, None]
                 wout = T_(m.down_proj.weight).t()[None]
-                mlp.append(_make_block(dtype, "mlp", rms(b.post_attention_layernorm), win, bin_, wout,
-                                       T_(m.down_proj.bias), _gated(_act(cfg.hidden_act))))  # fmt: skip
+                act = cfg.hidden_activation if kind == "gemma2" else cfg.hidden_act
+                mlp.append(_make_block(dtype, "mlp", pre_mlp, win, bin_, wout, T_(m.down_proj.bias), _gated(_act(act)),
+                                       post=post_mlp))  # fmt: skip
             return cls(EdgeLayout(cfg.num_hidden_layers, H), attn, mlp, tr.embed_tokens.weight.detach(), None, tr.rotary_emb,
-                       rms(tr.norm), hf_model.lm_head.weight.detach(), T_(hf_model.lm_head.bias), dtype)  # fmt: skip
+                       rms(tr.norm), hf_model.lm_head.weight.detach(), T_(hf_model.lm_head.bias), dtype,
+                       cfg.hidden_size**0.5 if kind == "gemma2" else 1.0, cap)  # fmt: skip
 
         if kind == "gpt_neox":
             tr, H, d = hf_model.gpt_neox, cfg.num_attention_heads, cfg.hidden_size
@@ -413,7 +445,12 @@ class EdgeKernel:
             q, k = self._rotate(q, rope), self._rotate(k, rope)
         if prefix is not None:
             k, v = torch.cat((prefix[0], k), 2), torch.cat((prefix[1], v), 2)
-        if mask is not None:  # also without a prefix: shorter prompts have empty slots at the start of the window
+        if blk.softcap is not None:
+            a = q @ k.transpose(-1, -2) * blk.scale
+            a = blk.softcap * torch.tanh(a / blk.softcap)
+            mask = torch.ones(W, W, dtype=torch.bool, device=q.device).tril() if mask is None else mask
+            z = a.masked_fill(~mask, -torch.inf).softmax(-1) @ v
+        elif mask is not None:  # also without a prefix: shorter prompts have empty slots at the start of the window
             z = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
         else:
             z = F.scaled_dot_product_attention(q, k, v, is_causal=W > 1)
@@ -450,8 +487,8 @@ class EdgeKernel:
             rope_full = (cos[0].to(self.dtype), sin[0].to(self.dtype))
             rope_win = tuple(t[pos.clamp(min=0)] for t in rope_full)  # [N, W, r]
 
-        e = self.W_E[batch.corrupt].to(self.dtype)
-        d0 = self.W_E[batch.clean].to(self.dtype).reshape(N * T, d)[gather] - e.reshape(N * T, d)[gather]
+        e = self.W_E[batch.corrupt].to(self.dtype) * self.embed_scale
+        d0 = self.W_E[batch.clean].to(self.dtype).reshape(N * T, d)[gather] * self.embed_scale - e.reshape(N * T, d)[gather]
         d0 *= ok.reshape(-1, 1)
         x = (e if self.W_pos is None else e + self.W_pos[:T]).reshape(N * T, d)
         attn, mlp, prefix = [], [], []
@@ -469,11 +506,20 @@ class EdgeKernel:
             a = torch.mm(o.transpose(0, 1).reshape(NT, S * f).to(self.lo), blk.W_out.reshape(S * f, d)).to(self.dtype)
             return a if blk.b_out is None else a.add_(blk.b_out)
 
+        def emit(blk: _Block, o: Tensor):
+            """What the block adds to the residual stream, and its output and norm before the post-norm."""
+            raw = project_out(blk, o)
+            if blk.post is None:
+                return raw, None, None
+            r = torch.rsqrt((raw * raw).mean(-1, keepdim=True) + blk.eps)
+            return raw * r * blk.post, raw[gather], r[gather]
+
         for l in range(lay.n_layers):
             blk = self.attn[l]
             y, sq, mu, s = run(blk, x)
             z = self._attend(blk, y, N, T, rope_full)
-            attn.append(_BlockBase(x[gather], sq[gather], mu[gather], y[:, gather], z[:, gather], s[gather]))
+            out, *raw = emit(blk, z)
+            attn.append(_BlockBase(x[gather], sq[gather], mu[gather], y[:, gather], z[:, gather], s[gather], *raw))
             k, v = y[H : 2 * H], y[2 * H :]
             if P:
                 kp = k if blk.core is None else blk.core[1](k)
@@ -482,11 +528,12 @@ class EdgeKernel:
                 prefix.append((kp[:, pgather].view(H, N, P, -1), v[:, pgather].view(H, N, P, -1)))
             else:
                 prefix.append(None)
-            x1 = x + project_out(blk, z)
+            x1 = x + out
             blk, x_in = self.mlp[l], (x if lay.parallel else x1)
             y, sq, mu, s = run(blk, x_in)
-            mlp.append(_BlockBase(x_in[gather], sq[gather], mu[gather], y[:, gather], None, s[gather]))
-            x = x1 + project_out(blk, blk.core(y))
+            out, *raw = emit(blk, blk.core(y))
+            mlp.append(_BlockBase(x_in[gather], sq[gather], mu[gather], y[:, gather], None, s[gather], *raw))
+            x = x1 + out
         return Base(N, W, d0.reshape(-1).to(self.lo), attn, mlp, prefix, rope_win, mask, x[gather])
 
     # ---- circuit run ---------------------------------------------------------------------------
@@ -494,7 +541,8 @@ class EdgeKernel:
         """Logits of the two answer tokens at the read position, ``[N, 2]``."""
         h = self.final_norm(final.view(len(batch), W, -1)[:, -1])
         out = torch.einsum("nd,nad->na", h, self.W_U[batch.answers].to(self.dtype))
-        return out if self.b_U is None else out + self.b_U[batch.answers]
+        out = out if self.b_U is None else out + self.b_U[batch.answers]
+        return out if self.logit_cap is None else self.logit_cap * torch.tanh(out / self.logit_cap)
 
     def _row_chunks(self, R: int, NW: int):
         """Split rows so that one full-precision chunk of ``[rows, NW, d]`` stays in cache."""
@@ -526,16 +574,21 @@ class EdgeKernel:
             return self.attn[l], base.attn[l], lay.upstream_of_attn(l), lay.attn_dst(l), lay.attn_src(l)
         return self.mlp[l], base.mlp[l], lay.upstream_of_mlp(l), lay.mlp_dst(l), lay.mlp_src(l)
 
+    def _mixer(self, base: Base, rows: int, heads: Sequence[tuple[int, slice]]) -> Mixer:
+        """``heads``: for every attention layer in use, the rows of its heads."""
+        args = (rows, base.N * base.W, self.d_model, base.N, self.dtype, self.lo, self.device)
+        if self.attn[0].post is None:
+            return Mixer(*args)
+        return PostNormMixer(*args, layers=[(r, self.attn[l], base.attn[l]) for l, r in heads], eps=self.attn[0].eps)
+
     def _forward(self, M: Tensor, base: Base, tape: list):
-        lay, d = self.layout, self.d_model
-        N, W = base.N, base.W
-        NW = N * W
-        D = torch.empty(lay.n_src, NW * d, dtype=self.lo, device=self.device)
-        D[0] = base.d0
+        lay, N, W = self.layout, base.N, base.W
+        mixer = self._mixer(base, lay.n_src, [(l, lay.attn_src(l)) for l in range(lay.n_layers)])
+        mixer.embed(base.d0)
         for l in range(lay.n_layers):
             for kind in ("attn", "mlp"):
                 blk, bb, up, dst, src = self._block(l, kind, base)
-                delta = torch.mm(M[:up, dst].t(), D[:up]).view(-1, NW, d)
+                delta = mixer.read(M[:up, dst].t())
                 s, mu, y = self._block_in(blk, bb, delta)
                 with torch.enable_grad():
                     y.requires_grad_(True)
@@ -544,10 +597,10 @@ class EdgeKernel:
                     else:
                         o = blk.core(y)
                 o0 = bb.o if bb.o is not None else blk.core(bb.y)
-                torch.bmm((o.detach() - o0).to(self.lo), blk.W_out, out=D[src].view(-1, NW, d))
+                mixer.write(src, o.detach() - o0, blk, bb)
                 tape.append((delta, s, mu, y, o))
-        final = base.final + torch.mm(M[:, -1:].t(), D).to(self.dtype).view(NW, d)
-        return D, final
+        final = base.final + mixer.read(M[:, -1:].t()).to(self.dtype)[0]
+        return mixer, final
 
     def compile(self, mask: Tensor) -> "CompiledCircuit":
         """Keep only the components a circuit uses.  Scoring then costs what the circuit costs."""
@@ -606,6 +659,7 @@ class EdgeKernel:
         batch: PairBatch,
         objective: Optional[Callable[[Tensor], Tensor]] = None,
         base: Optional[Base] = None,
+        per_prompt: bool = False,
     ) -> tuple[Tensor, Tensor, Tensor]:
         """Gradient of a scalar objective with respect to every edge-mask entry.
 
@@ -613,30 +667,31 @@ class EdgeKernel:
         difference.  Returns ``(value, grad [n_src, n_dst], logits [N, 2])``.  The gradient is taken at
         ``mask`` for edges that are in *and* for edges that are out, which is what makes it possible to
         ask "what would adding this edge do to the circuit I have now?".
+
+        ``per_prompt=True`` returns ``grad [N, n_src, n_dst]``, whose sum over the prompts is the usual
+        gradient.  It costs about the same: prompts do not interact, so one reverse pass serves them all.
         """
         lay, d = self.layout, self.d_model
         with torch.no_grad():
             base = base or self.prepare(batch)
             M = mask.to(self.device, self.lo)
             tape: list = []
-            D, final = self._forward(M, base, tape)
+            mixer, final = self._forward(M, base, tape)
         with torch.enable_grad():
             final.requires_grad_(True)
             logits = self._readout(final, batch, base.W)
             value = objective(logits) if objective is not None else (logits[:, 0] - logits[:, 1]).mean()
             (gf,) = torch.autograd.grad(value, final)
         NW = base.N * base.W
-        G = torch.zeros(lay.n_src, lay.n_dst, dtype=self.dtype, device=self.device)
+        G = torch.zeros((base.N,) * per_prompt + (lay.n_src, lay.n_dst), dtype=self.dtype, device=self.device)
         with torch.no_grad():
-            g = gf.reshape(1, -1).to(self.lo)
-            G[:, -1:] = torch.mm(D, g.t()).to(self.dtype)
-            dD = torch.mm(M[:, -1:], g)  # d value / d D
+            mixer.start_reverse()
+            G[..., -1:] = mixer.read_back(M[:, -1:].t(), gf.to(self.lo), per_prompt)
             for l in range(lay.n_layers - 1, -1, -1):
                 for kind in ("mlp", "attn"):
                     blk, bb, up, dst, src = self._block(l, kind, base)
                     delta, s, mu, y, o = tape.pop()
-                    go = torch.bmm(dD[src].view(-1, NW, d), blk.W_out.transpose(1, 2)).to(self.dtype)
-                    (gy,) = torch.autograd.grad(o, y, go)
+                    (gy,) = torch.autograd.grad(o, y, mixer.write_back(src, blk, bb))
                     y = y.detach()
                     c = (gy * (y - blk.b_in)).sum(-1, keepdim=True).mul_(s * s).div_(-d)  # [R, NW, 1]
                     gd = torch.bmm((gy * s).to(self.lo), blk.W_in.transpose(1, 2))  # [R, NW, d]
@@ -645,9 +700,7 @@ class EdgeKernel:
                         if mu is not None:
                             x -= mu[r][..., None]
                         gd[r] = x.mul_(c[r]).add_(gd[r])
-                    gd = gd.view(-1, NW * d)
-                    G[:up, dst] = torch.mm(D[:up], gd.t()).to(self.dtype)
-                    dD[:up].addmm_(M[:up, dst], gd)
+                    G[..., :up, dst] = mixer.read_back(M[:up, dst].t(), gd, per_prompt)
         return value.detach(), G, logits.detach()
 
 
@@ -695,20 +748,19 @@ class CompiledCircuit:
     def final(self, base: Base) -> Tensor:
         """Final residual stream of the circuit on the active window, ``[N*W, d]``."""
         k = self.kernel
-        NW, d = base.N * base.W, k.d_model
         if not len(self.sources):
             return base.final
-        D = torch.empty(len(self.sources), NW * d, dtype=k.lo, device=k.device)
+        mixer = k._mixer(base, len(self.sources), [(l, out) for l, kind, _, _, _, out, _ in self.steps if kind == "attn"])
         if self.has_input:
-            D[0] = base.d0
+            mixer.embed(base.d0)
         for l, kind, blk, rows, units, out, cols in self.steps:
             bb = (base.attn if kind == "attn" else base.mlp)[l]
             prefix = base.prefix[l]
             if rows is not None:
                 bb = bb._replace(y=bb.y[rows], o=bb.o[units])
                 prefix = None if prefix is None else tuple(t[units] for t in prefix)
-            _, _, y = k._block_in(blk, bb, torch.mm(cols, D[: cols.shape[1]]).view(-1, NW, d))
+            _, _, y = k._block_in(blk, bb, mixer.read(cols))
             o = k._attend(blk, y, base.N, base.W, base.rope, prefix, base.attn_mask) if kind == "attn" else blk.core(y)
             o0 = bb.o if bb.o is not None else blk.core(bb.y)
-            torch.bmm((o - o0).to(k.lo), blk.W_out, out=D[out].view(-1, NW, d))
-        return base.final + torch.mm(self.readout, D).to(k.dtype).view(NW, d)
+            mixer.write(out, o - o0, blk, bb)
+        return base.final + mixer.read(self.readout).to(k.dtype)[0]

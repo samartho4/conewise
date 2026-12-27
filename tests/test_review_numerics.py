@@ -659,12 +659,12 @@ def test_resuming_in_the_middle_of_an_epoch(tmp_path):
     assert [v for *_, v in resumed.state.log] == pytest.approx([v for *_, v in whole.state.log], rel=1e-5)
 
 
-# BUG circuits.py `_load` throws the saved settings away.  A `match` search that is given the checkpoint of a `maximise` search
-# returns the circuits of that search as its own.
+# BUG circuits.py `_load` throws the saved settings away.  A search that is given the checkpoint of another search returns the
+# circuits of that search as its own.
 def test_a_checkpoint_of_another_search_is_refused(tmp_path):
-    small_search(tmp_path / "s.ckpt", steps=4, objective="maximise").run()
+    small_search(tmp_path / "s.ckpt", steps=4, seed=0).run()
     with pytest.raises(CLEAR):
-        small_search(tmp_path / "s.ckpt", steps=4, objective="match").run()
+        small_search(tmp_path / "s.ckpt", steps=4, seed=1).run()
 
 
 # BUG circuits.py `run`: division by zero when two neighbouring sizes round to no edges at all (the default sizes on any graph
