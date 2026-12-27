@@ -118,9 +118,7 @@ class CircuitSearch:
         pick = torch.randperm(len(valid), generator=g)[: self.cfg.valid_prompts]
         self.valid = valid.take(pick)
         self._vb = [self.valid.take(i).to(kernel.device) for i in kernel.micro_batches(self.valid)]
-        self._vbase = [kernel.prepare(b) for b in self._vb]
-        self.v_model = self._valid_ld(kernel.full_mask())
-        self.v_empty = self._valid_ld(kernel.empty_mask())
+        self.v_model, self.v_empty = self._valid_ld([kernel.full_mask(), kernel.empty_mask()])
         self.scale = float((self.v_model.mean() - self.v_empty.mean()).abs())
         self._order = self._batch_order(g)
         self._targets: dict[int, Tensor] = {}
@@ -167,19 +165,30 @@ class CircuitSearch:
             v, g, _ = self.k.value_and_grad(mask, b, objective=match, base=base)
         return float(v), g
 
-    def _valid_ld(self, mask: Tensor) -> Tensor:
-        c = self.k.compile(mask)
-        z = torch.cat([self.k.answer_logits(c, b, base) for b, base in zip(self._vb, self._vbase)])
-        return z[:, 0] - z[:, 1]
+    def _valid_ld(self, masks: Sequence[Tensor]) -> list[Tensor]:
+        """Logit differences of several circuits on the validation prompts."""
+        compiled, out = [self.k.compile(m) for m in masks], [[] for _ in masks]
+        for b in self._vb:
+            base = self.k.prepare(b)  # not kept: for hundreds of prompts it takes gigabytes
+            for c, found in zip(compiled, out):
+                z = self.k.answer_logits(c, b, base)
+                found.append(z[:, 0] - z[:, 1])
+        return [torch.cat(found) for found in out]
 
     def evaluate(self, mask: Tensor, size: float) -> Candidate:
-        ld = self._valid_ld(mask)
-        f = float((ld.mean() - self.v_empty.mean()) / (self.v_model.mean() - self.v_empty.mean()))
-        if self.cfg.objective == "maximise":
-            value = f
-        else:  # the mean is what the benchmark scores; the per-prompt error is what generalises
-            value = -abs(1 - f) - 0.1 * float((ld - self.v_model).abs().mean()) / self.scale
-        return Candidate(mask.cpu(), size, value, f)
+        """Score a circuit on the validation prompts."""
+        return self.evaluate_all([mask], [size])[0]
+
+    def evaluate_all(self, masks: Sequence[Tensor], sizes: Sequence[float]) -> list[Candidate]:
+        out = []
+        for mask, size, ld in zip(masks, sizes, self._valid_ld(masks)):
+            f = float((ld.mean() - self.v_empty.mean()) / (self.v_model.mean() - self.v_empty.mean()))
+            if self.cfg.objective == "maximise":
+                value = f
+            else:  # the mean is what the benchmark scores; the per-prompt error is what generalises
+                value = -abs(1 - f) - 0.1 * float((ld - self.v_model).abs().mean()) / self.scale
+            out.append(Candidate(mask.cpu(), size, value, f))
+        return out
 
     # ---- search --------------------------------------------------------------------------------
     def run(self) -> dict[float, Tensor]:
@@ -192,8 +201,8 @@ class CircuitSearch:
             if cfg.objective == "match":
                 first = first.abs()
             # One-shot attribution is the baseline every size has to beat on the validation prompts.
-            for size in cfg.sizes:
-                st.candidates.append(self.evaluate(top_edges(first, budget(lay, size), self.real), size))
+            one_shot = [top_edges(first, budget(lay, size), self.real) for size in cfg.sizes]
+            st.candidates += self.evaluate_all(one_shot, cfg.sizes)
             # The match objective is flat at the full model, so it needs a starting direction.
             match = cfg.objective == "match"
             st.total, st.weight = (first / first[self.real].abs().mean(), 1.0) if match else (self.k.empty_mask(), 0.0)
@@ -222,9 +231,13 @@ class CircuitSearch:
             rank = torch.argsort(torch.argsort(st.total.flatten())).view_as(st.total) / st.total.numel()
             st.mask = st.mask if int(st.mask.sum()) <= target else top_edges(st.total, target, self.real)
             st.votes = st.mask.float() if st.votes is None else st.votes  # nobody voted: the last circuit decides
-            voted = top_edges(st.votes + rank, target, self.real)  # ties are broken by the running total
+            order = st.votes + rank  # ties are broken by the running total
+            voted = top_edges(order, target, self.real)
             finalists = {"consensus": voted, "majority": voted & (st.votes > st.votes.max() / 2), "last": st.mask}
-            finalists = {name: self.evaluate(m, size) for name, m in finalists.items()}
+            if cfg.objective == "match":  # with a few edges less, the logit difference may fit even better
+                shares = [x for x in (0.97, 0.94, 0.9, 0.85, 0.8, 0.7) if int(x * target) > 0]
+                finalists |= {f"{x:.0%}": top_edges(order, int(x * target), self.real) for x in shares}
+            finalists = dict(zip(finalists, self.evaluate_all(list(finalists.values()), [size] * len(finalists))))
             st.candidates += finalists.values()
             best = max(finalists.values(), key=lambda c: c.value)
             self.progress(f"size {size:<6} done: " + ", ".join(f"{n} f={c.faithfulness:.3f}" for n, c in finalists.items()))

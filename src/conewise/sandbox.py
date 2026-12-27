@@ -25,6 +25,7 @@ import gc
 import json
 import linecache
 import math
+import multiprocessing
 import os
 import re
 import select
@@ -127,7 +128,9 @@ def plain_data(x: Any) -> Any:
 
 
 _SECRET_NAME = re.compile(
-    r"TOKEN(?!IZ)|SECRET|PASSW|PASSPHRASE|_PWD$|CREDENTIAL|KEYS?(_|\d|$)|AUTH|COOKIE|(^|_)(PAT|JWT|DSN)(_|$)|SESSION_ID", re.I
+    r"TOKEN(?!IZ)|SECRET|PASSW|PASSPHRASE|PASS$|_PASS_|_PWD?$|CREDENTIAL|KEYS?(_|\d|$)|AUTH|COOKIE|(^|_)(PAT|JWT|DSN)(_|$)"
+    r"|_SESSION(_|$)|SESSION_ID|WEBHOOK|CONN(ECTION)?_STR|^GIT_CONFIG_(COUNT|KEY|VALUE|PARAMETERS)",
+    re.I,  # git needs all or none
 )
 _SECRET_VALUE = re.compile(
     r"://[^/\s:@]*:[^/\s@]+@|-----BEGIN|\b(hf_|sk-|gh[pousr]_|github_pat_|xox[a-z]-|glpat-|AKIA|eyJ)[\w-]{12,}"
@@ -341,7 +344,10 @@ def _confine(job: dict, namespaces: bool) -> dict:
 def open_doors(isolation: dict) -> list[str]:
     """What strict mode insists on and this isolation does not provide."""
     doors = {"network": "code could use the network", "filesystem": "code could change files outside its folder"}
-    return [text for key, text in doors.items() if not isolation.get(key)]
+    found = [text for key, text in doors.items() if not isolation.get(key)]
+    if isolation.get("network") and "seccomp" not in isolation["network"]:
+        found.append("code could use Unix sockets, such as the one of Docker")
+    return found
 
 
 def _limit_resources(job: dict, namespaces: bool) -> None:
@@ -390,12 +396,74 @@ def _disconnect(keep: int) -> None:
     os.close(nothing)
 
 
+_shared: list[tuple[int, int, int, str]] = []  # writable memory that setup shares: start, end, offset in its file, name
+SHARED_MB = 64  # copying more than this would make every run start slowly
+
+
+def _shared_regions() -> list[tuple[int, int, int, str]]:
+    """Writable shared memory of this process, except for devices such as a GPU."""
+    try:
+        with open("/proc/self/maps", errors="surrogateescape") as f:
+            lines = [line.rstrip("\n").split(maxsplit=5) for line in f]
+    except OSError:
+        return []
+    runs = {(device, inode) for _, access, _, device, inode, *_ in lines if "x" in access}
+    found = []
+    for where, access, offset, device, inode, *name in lines:
+        name = name[0] if name else ""
+        special = not name.startswith("/") or (name.startswith("/dev/") and not name.startswith(("/dev/shm/", "/dev/zero")))
+        # libffi can map the same memory twice, once to write code and once to run it: the two belong together
+        if access == "rw-s" and not special and (device, inode) not in runs:
+            low, high = (int(x, 16) for x in where.split("-"))
+            found.append((low, high, int(offset, 16), name))
+    return found
+
+
+def _is_file(name: str) -> bool:
+    return not name.startswith(("/dev/", "/memfd:", "/SYSV")) and not name.endswith(" (deleted)") and os.path.isfile(name)
+
+
+def _copied_mb() -> float:
+    """How much of the shared memory a run has to copy.  Mapped files are not read before they are used."""
+    return sum(high - low for low, high, _, name in _shared if not _is_file(name)) / 2**20
+
+
+def _own_shared_memory() -> None:
+    """Give this run memory of its own in place of what setup shares, such as shared tensors and the lock of tqdm's bars.
+
+    Otherwise a run could change it for the next one, or be killed while it holds the lock, which would block all later runs.
+    The processes that a run starts share its copy.  What it writes to a mapped file stays in memory.
+    """
+    mmap = _libc().mmap
+    mmap.restype, mmap.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_size_t, *[ctypes.c_int] * 3, ctypes.c_long]
+    read_write, shared, private, fixed, anonymous = 3, 0x01, 0x02, 0x10, 0x20
+    memory = os.open("/proc/self/mem", os.O_RDONLY)
+    for low, high, offset, name in _shared:
+        if _is_file(name):
+            fd = os.open(name, os.O_RDONLY)
+            at = mmap(low, high - low, read_write, private | fixed, fd, offset)
+            os.close(fd)
+        else:
+            try:
+                content = os.pread(memory, high - low, low)  # where reading it directly could crash, this is an error
+            except OSError:
+                continue  # not ordinary memory after all
+            at = mmap(low, high - low, read_write, shared | anonymous | fixed, -1, 0)
+            if at == low:
+                ctypes.memmove(low, content, len(content))
+        if at != low:
+            raise OSError(ctypes.get_errno(), f"cannot copy shared memory: {name}")
+    os.close(memory)
+
+
 def _settle_in(job: dict, offline: bool) -> None:
     """Point the process at its scratch folder, and torch at its threads."""
     temp, threads = os.path.join(job["scratch"], ".tmp"), str(job["threads"])
     os.mkdir(temp)
     os.chdir(job["scratch"])
     tempfile.tempdir = None
+    if "__file__" in job["data"]:  # only here, inside: what is in that folder may not run with the rights of setup
+        sys.path.insert(0, os.path.dirname(job["data"]["__file__"]))
     os.environ |= {"TMPDIR": temp, "PWD": job["scratch"], "MPLCONFIGDIR": temp}
     os.environ |= {k: threads for k in ONE_THREAD if k.endswith("_THREADS")}
     if offline:  # downloads then fail at once instead of being retried
@@ -407,10 +475,31 @@ def _settle_in(job: dict, offline: bool) -> None:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(line_buffering=True)  # what was printed before a kill is not lost
     faulthandler.enable()  # a crash prints the line it happened in
-    faulthandler.register(signal.SIGUSR2)  # and so does the keeper when time is up
+    signal.signal(signal.SIGUSR2, lambda *_: _flush())  # when time is up, the keeper asks for unfinished lines,
+    faulthandler.register(signal.SIGUSR2, chain=True)  # and for the place where the code is
 
 
 _NO_MEMORY = re.compile(r"MemoryError|bad_alloc|allocate memory")
+
+
+def _flush() -> None:
+    """Write out what the streams still hold."""
+    for stream in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__):
+        try:
+            stream.flush()
+        except Exception:
+            pass  # the code closed it, or put something else in its place
+
+
+def _note(text: str) -> None:
+    """Add to stderr, whatever the code did to ``sys.stderr``."""
+    _flush()
+    data = f"{text}\n".encode("utf-8", "backslashreplace")
+    try:
+        while data:
+            data = data[os.write(2, data) :]
+    except OSError:
+        pass
 
 
 def _execute(code: str, scope: dict) -> str:
@@ -426,14 +515,14 @@ def _execute(code: str, scope: dict) -> str:
     except SystemExit as e:
         if e.code in (None, 0):
             return "ok"
-        if not isinstance(e.code, int):
-            print(e.code, file=sys.stderr)
+        _note(f"[sandbox] the code left with status {e.code}" if isinstance(e.code, int) else str(e.code))
         return "error"
     except BaseException as e:
         hard = resource.getrlimit(resource.RLIMIT_DATA)[1]
         resource.setrlimit(resource.RLIMIT_DATA, (hard, hard))  # room to print the traceback
-        traceback.print_exception(type(e), e, e.__traceback__.tb_next)
-        return "memory" if isinstance(e, MemoryError) or _NO_MEMORY.search(str(e)) else "error"
+        _note("".join(traceback.format_exception(type(e), e, e.__traceback__.tb_next)).rstrip("\n"))
+        known = isinstance(e, MemoryError) or (isinstance(e, (RuntimeError, OSError)) and _NO_MEMORY.search(str(e)))
+        return "memory" if known else "error"
 
 
 def _run_code(job: dict, scope: dict, namespaces: bool, out: int, err: int, report: int) -> None:
@@ -444,6 +533,8 @@ def _run_code(job: dict, scope: dict, namespaces: bool, out: int, err: int, repo
     os.dup2(out, 1)
     os.dup2(err, 2)
     _disconnect(report)
+    if _shared:
+        _own_shared_memory()
     _limit_resources(job, namespaces)
     isolation = _confine(job, namespaces)
     refused = open_doors(isolation) if job["strict"] else []
@@ -467,11 +558,10 @@ def _run_code(job: dict, scope: dict, namespaces: bool, out: int, err: int, repo
             value = json.dumps(scope["result"], default=plain)
             if len(value) > job["limits"]["value_bytes"]:
                 size, value = len(value), "null"
-                print(f"[sandbox] `result` is too large to return ({size:,} bytes); write it to a file", file=sys.stderr)
+                _note(f"[sandbox] `result` is too large to return ({size:,} bytes); write it to a file")
         except (TypeError, ValueError, RecursionError) as e:
-            print(f"[sandbox] `result` was not returned: {e}", file=sys.stderr)
-    sys.stdout.flush()
-    sys.stderr.flush()
+            _note(f"[sandbox] `result` was not returned: {e}")
+    _flush()
     _libc().fflush(None)
     tell(f'{{"exit": "{ended}", "value": {value}}}')
 
@@ -489,7 +579,7 @@ class _Capture:
         self.size += len(data)
         room = self.half - len(self.head)
         self.head += data[:room]
-        self.tail = (self.tail + data[room:])[-self.half :]
+        self.tail = (self.tail + data[room:])[-self.half :] if self.half else b""
 
     def text(self) -> str:
         omitted = self.size - len(self.head) - len(self.tail)
@@ -525,6 +615,45 @@ def _memory_mb(pid: int) -> tuple[float, float]:
     return (int(private[1]) / 1024 if private else 0.0, int(shared[1]) / 1024 if shared else 0.0)
 
 
+def _is_copy(pid: int) -> bool:
+    """Whether a process is a copy of the warm one and has not started another program since."""
+    try:
+        return bool(int(Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[6]) & 0x40)  # PF_FORKNOEXEC
+    except (OSError, ValueError, IndexError):
+        return True
+
+
+def _exact_mb(processes: Sequence[int], base_mb: float) -> Optional[float]:
+    """What processes added together, with pages that they share counted once; ``None`` if the kernel does not say."""
+    total, copies = 0.0, 0
+    for p in processes:
+        try:
+            found = re.search(r"Pss_Anon:\s+(\d+) kB", Path(f"/proc/{p}/smaps_rollup").read_text())
+        except (FileNotFoundError, ProcessLookupError):
+            if os.path.exists("/proc/self/smaps_rollup"):
+                continue  # this process has ended
+            return None
+        except OSError:
+            return None
+        if not found:
+            return None  # Linux before 5.4
+        total += int(found[1]) / 1024
+        copies += _is_copy(p)
+    return total - base_mb * copies / (copies + 2)  # the server and the keeper share what was loaded before as well
+
+
+def _shm_mb(pid: int) -> float:
+    """What a run holds in its own /dev/shm."""
+    try:
+        theirs = f"/proc/{pid}/root/dev/shm"
+        if os.stat(theirs).st_dev == os.stat("/dev/shm").st_dev:
+            return 0.0
+        s = os.statvfs(theirs)
+        return (s.f_blocks - s.f_bfree) * s.f_frsize / 2**20
+    except OSError:
+        return 0.0
+
+
 def _disk_mb(folder: str) -> float:
     total, queue = 0, [folder]
     while queue:
@@ -539,7 +668,7 @@ def _disk_mb(folder: str) -> float:
     return total / 2**20
 
 
-def _kill(pid: int, sig: int = signal.SIGKILL) -> None:
+def _kill(pid: int, sig: int = 9) -> None:  # Windows, where this is only imported, has no signal.SIGKILL
     try:
         os.kill(pid, sig)
     except OSError:
@@ -605,7 +734,8 @@ class _Watch:
             self.end = None  # Linux before 5.3: noticed a little later
         self.poll.register(caller, 0)  # silent during a run, unless the caller dies
         self.caller, self.alone = caller, False
-        self.base_mb = _memory_mb(os.getpid())[0]  # `code` starts as a copy of this process
+        self.base_mb, self.copied_mb = _memory_mb(os.getpid())[0], _copied_mb()  # `code` starts as a copy of this process
+        self.next_exact = 0.0
 
     def read(self, wait_ms: int) -> None:
         for fd, _ in self.poll.poll(wait_ms):
@@ -628,10 +758,16 @@ class _Watch:
         processes = _below(os.getpid(), most)
         if len(processes) > most:
             return "processes"
-        used = [_memory_mb(p) for p in processes]
-        private = sum(max(0.0, own - self.base_mb) for own, _ in used)
-        if private + max((shared for _, shared in used), default=0.0) > self.limits["memory_mb"]:
-            return "memory"
+        used = [(*_memory_mb(p), self.base_mb if _is_copy(p) else 0.0) for p in processes]
+        private = sum(max(0.0, own - base) for own, _, base in used)
+        shared = max(_shm_mb(self.code), max((shared for _, shared, _ in used), default=0.0) - self.copied_mb)
+        if private + shared > self.limits["memory_mb"] and now >= self.next_exact:
+            if len(processes) > 1 + (self.init is not None):  # pages that they share were counted once for each of them
+                exact = _exact_mb(processes, self.base_mb)
+                private = private if exact is None else exact
+                self.next_exact = now + min(1.0, 5 * (time.monotonic() - now))  # this can be slow with a large model
+            if private + shared > self.limits["memory_mb"]:
+                return "memory"
         if now > self.next_disk_check:
             self.next_disk_check = now + 0.5
             if _disk_mb(self.job["scratch"]) > self.limits["disk_mb"]:
@@ -683,6 +819,8 @@ class _Watch:
                 why = last["exit"]
             elif sig is None:
                 why = "error" if os.WEXITSTATUS(status) else "ok"
+                if why == "error":
+                    stderr = _with_note(stderr, f"the process ended with status {os.WEXITSTATUS(status)}")
             else:
                 over = usage.ru_utime + usage.ru_stime > self.job["cpu_seconds"]
                 why = "cpu" if sig == signal.SIGXCPU or over else "killed"
@@ -691,10 +829,14 @@ class _Watch:
         if why not in ("ok", "error"):
             facts = self.limits | {"seconds": self.job["timeout"], "cpu_seconds": self.job["cpu_seconds"]}
             name = {s.value: f" ({s.name})" for s in signal.Signals}.get(sig, "") if why == "killed" else ""
-            stderr += ("" if stderr.endswith("\n") or not stderr else "\n") + f"[sandbox] {EXITS[why].format(**facts)}{name}\n"
+            stderr = _with_note(stderr, f"{EXITS[why].format(**facts)}{name}")
         started = first.get("started", self.began)
         return {"exit": why, "stdout": self.out.text(), "stderr": stderr, "value": last.get("value"), "started": started,
                 "seconds": ended - started, "isolation": first.get("isolation"), "refused": first.get("refused")}  # fmt: skip
+
+
+def _with_note(stderr: str, note: str) -> str:
+    return stderr + ("" if stderr.endswith("\n") or not stderr else "\n") + f"[sandbox] {note}\n"
 
 
 def _parse(line: bytes) -> dict:
@@ -742,11 +884,38 @@ def _collapse_pages() -> None:
             _libc().madvise(ctypes.c_void_p(low), ctypes.c_size_t(high - low), 25)  # MADV_COLLAPSE
 
 
-def _set_up(source: str, scope: dict) -> dict:
+def _prefer_fork() -> None:
+    """Let ``multiprocessing`` fork by default.  From Python 3.14 on its default is "forkserver", which needs a Unix socket.
+
+    Setup and runs can still choose with ``set_start_method``, which works only once if nothing was chosen before.
+    """
+    try:
+        default = multiprocessing.context._default_context
+        if default.get_start_method(allow_none=True) != "spawn":  # which setup must have chosen
+            default._default_context, default._actual_context = multiprocessing.get_context("fork"), None
+    except AttributeError:  # another version of Python
+        multiprocessing.set_start_method("fork", force=True)
+
+
+def _set_up(source: str, scope: dict, secrets: dict) -> dict:
+    """Run trusted code.  Only this code sees ``secrets`` in its environment, and no run does."""
+    global _shared
+    before = {k: os.environ[k] for k in secrets if k in os.environ}
+    os.environ |= secrets
     try:
         exec(compile(source, "<setup>", "exec", dont_inherit=True), scope)
     except BaseException:
         return {"error": traceback.format_exc()}
+    finally:
+        for k in secrets:
+            os.environ.pop(k, None)
+        os.environ |= before
+    if sys.platform == "linux":
+        _prefer_fork()
+        _shared = _shared_regions()
+        if _copied_mb() > SHARED_MB:
+            why = f"setup made {_copied_mb():,.0f} MB of shared memory (share_memory_()), which every run would have to copy"
+            return {"error": f"{why}.  Use ordinary tensors: runs get those without a copy.\n"}
     threads = _extra_threads()
     if threads:
         return {"error": f"setup left threads running, which makes forking unsafe: {', '.join(threads)}\n"}
@@ -788,11 +957,12 @@ def _serve(caller: socket.socket) -> None:
     missing |= {"namespaces": reason, "mounts": "needs namespaces"} if reason else {}
     main = sys.modules["__main__"] = types.ModuleType("__main__")
     if config["temporary"]:
-        atexit.register(shutil.rmtree, config["temporary"], ignore_errors=True)  # if the caller is killed
+        parent = os.getppid()  # the caller deletes this folder itself, unless it is killed
+        atexit.register(lambda: os.getppid() == parent or shutil.rmtree(config["temporary"], ignore_errors=True))
     for line in requests:
         job = json.loads(line)
         if "setup" in job:
-            caller.sendall(json.dumps(_set_up(job["setup"], main.__dict__)).encode() + b"\n")
+            caller.sendall(json.dumps(_set_up(job["setup"], main.__dict__, job["secrets"])).encode() + b"\n")
             continue
         main.__dict__.pop("result", None)
         sys.stdout.flush()
@@ -814,18 +984,20 @@ class WarmSandbox:
 
     ``setup`` is Python source; the names it defines are in scope of every run.  It is trusted: it runs with
     your rights and the network.  Neither it nor a run sees environment variables that look like secrets,
-    unless you pass them in ``env``.  With ``strict`` (the default) nothing runs unless the network and
-    changes to files can be confined; ``strict=False`` runs with what there is.  The files that runs write
-    stay in ``workdir``, one folder per run; without ``workdir`` they are deleted by :meth:`close`.
+    unless you pass them in ``env``.  What you pass in ``setup_env``, such as ``{"HF_TOKEN": ...}``, is there
+    for setup only.  With ``strict`` (the default) nothing runs unless the network, Unix sockets and changes
+    to files can be confined; ``strict=False`` runs with what there is.  The files that runs write stay in
+    ``workdir``, one folder per run; without ``workdir`` they are deleted by :meth:`close`.
     """
 
     def __init__(self, setup: str = "", limits: Optional[Limits] = None, strict: bool = True, *,
-                 workdir: Union[str, Path, None] = None, env: Optional[dict] = None, _skip: Sequence[str] = ()):  # fmt: skip
+                 workdir: Union[str, Path, None] = None, env: Optional[dict] = None, setup_env: Optional[dict] = None,
+                 _skip: Sequence[str] = ()):  # fmt: skip
         # `_skip` names protections to do without, so that tests can check each of the others on its own
         if not hasattr(os, "fork") or (strict and sys.platform != "linux"):
             raise SandboxError(f"confining code needs Linux, and this is {sys.platform}; use a Linux container or machine")
         self.limits, self.strict = limits or Limits(), strict
-        self._env, self._skip, self._setups = env or {}, list(_skip), []
+        self._env, self._setup_env, self._skip, self._setups = env or {}, setup_env or {}, list(_skip), []
         self._temporary = workdir is None
         self.workdir = Path(tempfile.mkdtemp(prefix="conewise-box-") if workdir is None else workdir).resolve()
         self.workdir.mkdir(parents=True, exist_ok=True)
@@ -837,17 +1009,22 @@ class WarmSandbox:
     def _start(self) -> None:
         if self._stop is not None:
             self._stop.detach()
+            self._log_file.unlink(missing_ok=True)
         began = time.monotonic()
         ours, theirs = socket.socketpair()
         env = {k: v for k, v in os.environ.items() if not looks_secret(k, v)} | ONE_THREAD | self._env
-        with open(self.workdir / "setup.log", "wb") as log:
+        fd, name = tempfile.mkstemp(prefix=".setup-", suffix=".log", dir=self.workdir)
+        self._log_file = Path(name)
+        with open(fd, "wb") as log:
             self._server = subprocess.Popen(
                 [sys.executable, "-I", "-X", "utf8", os.path.abspath(__file__), str(theirs.fileno())], env=env,
                 pass_fds=[theirs.fileno()], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
             )  # fmt: skip
         theirs.close()
         self._socket, self._replies = ours, ours.makefile("rb")
-        self._stop = weakref.finalize(self, _stop, self._server, ours, self.workdir if self._temporary else None)
+        self._stop = weakref.finalize(
+            self, _stop, self._server, ours, self._log_file, self.workdir if self._temporary else None
+        )
         config = {"path": [p or os.getcwd() for p in sys.path], "skip": self._skip}
         config["temporary"] = str(self.workdir) if self._temporary else None
         self._socket.sendall(json.dumps(config).encode() + b"\n")
@@ -858,34 +1035,38 @@ class WarmSandbox:
             why = "; ".join(f"{k}: {v}" for k, v in self.isolation["missing"].items())
             raise SandboxError(
                 f"this machine cannot confine code: {' and '.join(doors)} ({why}). "
-                "Pass strict=False to run it anyway, for example in a container that is itself the boundary."
+                "Pass strict=False (--no-strict on the command line) to run it anyway, for example in a container that is "
+                "itself the boundary."
             )
         for source in self._setups:
             self._warm(source)
         self.warm_seconds = time.monotonic() - began
 
     def _ask(self, message: dict, timeout: Optional[float] = None) -> dict:
-        self._socket.settimeout(timeout)
         line = b""
+        text = json.dumps(message).encode() + b"\n"
         try:
-            self._socket.sendall(json.dumps(message).encode() + b"\n")
+            self._socket.settimeout(timeout)
+            self._socket.sendall(text)
             line = self._replies.readline()
         except OSError:
             pass
         finally:
             if not line:  # also when interrupted: a late answer must not be taken for the next one
-                self._server.kill()
-                self._server.wait()
+                _end(self._server, self._socket)
         if not line:
             raise SandboxError(f"the warm process is gone; the next run starts a new one. {self._log()}")
         return json.loads(line)
 
     def _log(self) -> str:
-        text = (self.workdir / "setup.log").read_text(errors="replace")[-2000:]
+        try:
+            text = self._log_file.read_text(errors="replace")[-2000:]
+        except OSError:  # close() was called at the same time
+            return ""
         return f"Its last output:\n{text}" if text.strip() else ""
 
     def _warm(self, source: str) -> None:
-        error = self._ask({"setup": source}).get("error")
+        error = self._ask({"setup": source, "secrets": self._setup_env}).get("error")
         if error:
             raise SandboxError(f"setup failed:\n{error}{self._log()}")
 
@@ -906,6 +1087,7 @@ class WarmSandbox:
     def run(self, code: str, timeout: Optional[float] = None, data: Optional[dict] = None) -> Result:
         """Run ``code`` in a fresh fork, with the JSON values in ``data`` in scope under their names.
 
+        If ``data`` has a ``__file__``, the code can import modules from the folder of that file, like a script.
         What goes wrong in the code is in the :class:`Result`, not raised.
         """
         with self._lock:
@@ -917,13 +1099,17 @@ class WarmSandbox:
 
     def _run(self, code: str, timeout: float, strict: bool, data: Optional[dict] = None) -> Result:
         asked = time.monotonic()
-        while (scratch := self.workdir / f"run-{self._count:04d}").exists():
-            self._count += 1
-        scratch.mkdir()
+        while True:
+            scratch = self.workdir / f"run-{self._count:04d}"
+            try:
+                scratch.mkdir()
+                break
+            except FileExistsError:  # from an earlier run, or from another sandbox that uses the same folder
+                self._count += 1
         threads = self.limits.threads or _threads()
         job = {"run": code, "data": data or {}, "timeout": timeout, "strict": strict, "scratch": str(scratch),
                "threads": threads, "cpu_seconds": self.limits.cpu_seconds or timeout * threads + 1,
-               "limits": asdict(self.limits), "canary": str(self.workdir / "setup.log")}  # fmt: skip
+               "limits": asdict(self.limits), "canary": str(self._log_file)}  # fmt: skip
         try:
             reply = self._ask(job, timeout + 30)
         finally:
@@ -951,10 +1137,23 @@ class WarmSandbox:
         self.close()
 
 
-def _stop(server: subprocess.Popen, sock: socket.socket, folder: Optional[Path]) -> None:
-    server.kill()  # the keeper and everything below it follow
+def _end(server: subprocess.Popen, sock: socket.socket) -> None:
+    """Hang up, wait until the keeper has ended what its run started, and kill the server."""
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    end = time.monotonic() + 3
+    while server.poll() is None and _below(server.pid, 0) and time.monotonic() < end:
+        time.sleep(0.005)
+    server.kill()
     server.wait()
+
+
+def _stop(server: subprocess.Popen, sock: socket.socket, log: Path, folder: Optional[Path]) -> None:
+    _end(server, sock)
     sock.close()
+    log.unlink(missing_ok=True)
     if folder is not None:
         shutil.rmtree(folder, ignore_errors=True)
 

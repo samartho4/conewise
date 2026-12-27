@@ -27,18 +27,20 @@ Grid(z: 12 layer x 12 head, 1 prompts)
   layer 9, head 9                  effect +0.128
 ```
 
-These are the name movers, inhibition heads and induction heads that took a research paper to find.
+Heads 8.10 and 7.3 are S-inhibition heads, 10.7 is a negative name mover, 5.5 an induction head and 9.9 a name
+mover: parts of the circuit that [the paper on this task](https://arxiv.org/abs/2211.00593) worked out by hand.
 
 - **Exact.** It replays your model's own layers, so results match full forward passes up to rounding. It
   checks this on your model before the first sweep.
 - **Fast where it counts.** An edit at layer 8, position 9 cannot change layer 3 or position 2, so those are
   never recomputed. `grid.plan.explain()` shows what was skipped.
-- **No porting.** Works on unmodified Hugging Face decoder models: tested on GPT-2, Llama, Mistral, Qwen2,
-  Qwen3, Gemma 2, GPT-NeoX, Phi-3 and OLMo 2.
-- **Circuits.** A search that finds small sets of edges carrying a behaviour, with the benchmark tooling to
-  score them.
-- **Made for agents too.** An MCP server, a sandbox that starts code in about 20 ms with the model already
-  loaded, and experiments that travel as a single file. No repository, editor or terminal needed.
+- **No porting.** Works on unmodified Hugging Face decoder models. In a scan of every causal language model in
+  transformers 5.27, [106 types](docs/compatibility.md) gave exact results, among them Llama, Qwen, Mistral,
+  Gemma, GPT-NeoX, Phi and OLMo. No type gave wrong ones: what does not fit is refused with an error.
+- **Circuits.** One call finds a small set of connections that carries a behaviour, and tells you how much of
+  the behaviour is left without the rest.
+- **Made for agents too.** An MCP server, a sandbox that starts code with the model already loaded (about 20 ms
+  with GPT-2 on Linux), and experiments that travel as a single file. No repository, editor or terminal needed.
 
 <!-- RESULTS -->
 > **Preview.** The full speed and circuit benchmarks are still running. Numbers will be added here when they
@@ -95,14 +97,28 @@ with m.intervene(Do("resid_pre", 6, cw.Add(4 * direction))):
 
 ## Circuits
 
+A circuit is a small set of connections between heads and MLPs that carries a behaviour on its own. Give
+conewise a few dozen prompt pairs, and it searches for one:
+
+```python
+pair = m.pair(clean=prompts, corrupt=twins, answer=answers, foil=foils)
+circuit = m.circuit(pair, size=0.01)  # at most 1% of all connections
+print(circuit)
+circuit.edges()  # [{"source": "a9.h9", "target": "logits", "effect": ...}, ...]
+```
+
+[examples/circuit.py](examples/circuit.py) does this for "is" and "are" in GPT-2. Supported are GPT-2, Llama,
+Mistral, Qwen2, Qwen3 and GPT-NeoX.
+
+The same search runs on the [Mechanistic Interpretability Benchmark](https://github.com/aaronmueller/MIB) and
+writes circuits in the benchmark's own file format:
+
 ```bash
 conewise bench search --model gpt2 --task ioi --objective match --out circuits/ioi_gpt2
 conewise bench score circuits/ioi_gpt2 --model gpt2 --task ioi --split test
 ```
 
-This searches circuits of nine sizes on the [Mechanistic Interpretability Benchmark](https://github.com/aaronmueller/MIB)
-and scores them with its two metrics. Files are written in the benchmark's own format. From Python, use
-`EdgeKernel` and `CircuitSearch` on your own prompts. [How it works](docs/how-it-works.md) explains the method.
+[How it works](docs/how-it-works.md) explains the method and what it owes to others.
 
 ## Without a repository, an editor or a terminal
 
@@ -125,6 +141,8 @@ See [Working with an agent](docs/agents.md), including what the sandbox does not
 - Layers must run one after another. Encoder-decoder models are not supported.
 - Everything so far was developed and tested on CPUs. The code is device-agnostic, but GPU performance has not
   been measured or tuned.
+- Real weights were tested with GPT-2 and Qwen2.5-0.5B. The other model types were tested with small random
+  models. Before its first answer about a model, conewise compares itself with full passes on that model.
 - A circuit with a high CPR score is not an explanation of the model. It amplifies the behaviour. Use the
   `match` objective when you want faithfulness.
 

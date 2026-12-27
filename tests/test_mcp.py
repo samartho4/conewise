@@ -166,7 +166,6 @@ def test_version_negotiation(session, asked):
         (b'{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', -32602),
         (b'{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": [1]}', -32602),
         (b'{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {}}', -32602),
-        (b'{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "close"}}', -32602),
         (b'{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "status", "arguments": 3}}', -32602),
     ],
 )
@@ -214,8 +213,8 @@ def test_batches(session):
 )
 def test_bad_arguments_are_explained(session, tool, arguments, message):
     line = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})
-    error = json.loads(handle(session, line.replace("Infinity", "1e400").encode()))["error"]
-    assert error["code"] == -32602 and tool in error["message"]
+    result = json.loads(handle(session, line.replace("Infinity", "1e400").encode()))["result"]
+    assert result["isError"] is True and tool in result["content"][0]["text"]
     with pytest.raises(ValueError, match=message):
         check(next(t["inputSchema"] for t in TOOLS if t["name"] == tool), arguments)
 

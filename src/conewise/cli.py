@@ -22,7 +22,7 @@ from typing import Any, Optional, Union
 
 from . import __version__, capsule
 from ._names import HEAD_SITES, SITES, ToolError
-from .sandbox import Limits, SandboxError, WarmSandbox, plain_data, probe
+from .sandbox import Limits, SandboxError, WarmSandbox, open_doors, plain_data, probe
 
 # torch and transformers take seconds to import, so commands import what needs them when they run.
 
@@ -43,6 +43,7 @@ def _sweep(args: argparse.Namespace) -> Outcome:
         where = {"positions": args.positions, "layers": args.layers, "units": args.heads}
         where = {k: v for k, v in where.items() if v is not None}
         pick = session.scope[pair["pair_id"]]
+        session.check_places(pair["pair_id"], args.site, args.positions or "all", args.layers, args.heads)
         if args.command == "patch":
             grid = session.m.patch(pick, args.site, direction=args.direction, **where)
         else:
@@ -62,14 +63,20 @@ def _serve(args: argparse.Namespace) -> Outcome:
 
 def _box(args: argparse.Namespace) -> Outcome:
     sources = [sys.stdin.read() if f == "-" else Path(f).read_text(encoding="utf-8") for f in args.files]
-    setup = "import torch\nimport conewise as cw\n"
-    setup = setup + f"m = cw.load({args.model!r}, dtype={args.dtype!r})" if args.model else ""
+    setup, token = "", {}
+    if args.model:
+        setup = f"import torch\nimport conewise as cw\nm = cw.load({args.model!r}, dtype={args.dtype!r})"
+        token = {k: os.environ[k] for k in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN") if k in os.environ}
     limits = Limits(seconds=args.timeout, memory_mb=args.memory_mb, threads=args.threads)
     runs, text = [], []
-    with WarmSandbox(setup, limits, args.strict, workdir=args.out) as box:
+    with WarmSandbox(setup, limits, args.strict, workdir=args.out, setup_env=token) as box:
         for name, source in zip(args.files, sources, strict=True):
-            r = box.run(source)
+            r = box.run(source, data={} if name == "-" else {"__file__": str(Path(name).resolve())})
             runs.append({"file": name, **asdict(r)})
+            for door in open_doors(r.isolation):
+                print(f"[{name}: NOT confined, {door}]", file=sys.stderr)
+            if r.files and not args.out:
+                print(f"[{name}: wrote {len(r.files)} file(s), deleted at the end; --out FOLDER keeps them]", file=sys.stderr)
             if args.json:
                 continue
             sys.stderr.write(r.stderr)
@@ -95,16 +102,22 @@ def _pack(args: argparse.Namespace) -> Outcome:
 def _show(args: argparse.Namespace) -> Outcome:
     about = capsule.show(args.file)
     if args.code:
-        return 0, about, _printable(about["source"])
+        parts = about["code"]
+        text = parts["experiment.py"] if len(parts) == 1 else "\n".join(f"# ==== {n}\n{c}" for n, c in parts.items())
+        return 0, about, _printable(text)
     lines = [about["title"], f"made {about['created']} on {about['platform']}"]
     lines.append("with " + ", ".join(f"{k} {v}" for k, v in about["versions"].items()))
     lines += [f"model {m['id']}" + (f" at {m['revision']}" if m["revision"] else "") for m in about["models"]]
     lines += ["", *(f"{size:>12,}  {name}" for name, size in about["files"].items()), ""]
+    if about["unknown"]:
+        yours = f"conewise {about['versions'].get('conewise')}, and you have {__version__}"
+        lines += [f"WARNING: these files run as well and are not those of the conewise that you have (made with {yours}):",
+                  *(f"  {n}" for n in about["unknown"]), ""]  # fmt: skip
     lines.append("no results" if about["results"] is None else "results")
     for key, value in (about["results"] or {}).items():
         text = json.dumps(value)
         lines.append(f"  {key}: {text if len(text) <= 160 else text[:160] + ' ...'}")
-    lines.append("(--code prints the script, --json everything)")
+    lines.append("(--code prints all code that is not part of your conewise, --json everything)")
     return 0, about, _printable("\n".join(lines))
 
 
@@ -151,6 +164,9 @@ def _doctor(args: argparse.Namespace) -> Outcome:
 
 def _printable(text: str) -> str:
     """Without control characters: a capsule may come from anybody, and this goes to a terminal."""
+    # Characters that nobody sees, or that change the order in which a terminal shows the others.
+    invisible = r"[\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]"
+    text = re.sub(invisible, lambda m: f"<U+{ord(m[0]):04X}>", text)
     return re.sub(r"[^\n\t\x20-\x7e\xa0-\U0010ffff]", "?", text)
 
 
@@ -162,10 +178,26 @@ def _indices(text: str) -> list[int]:
     out: list[int] = []
     for part in text.split(","):
         low, dash, high = part.partition("-")
-        if not low.isdigit() or (dash and not high.isdigit()):
+        if not low.isdigit() or (dash and not high.isdigit()) or (dash and int(high) < int(low)):
             raise argparse.ArgumentTypeError(f"{text!r} is not a list such as 0-3,7")
         out += range(int(low), int(high or low) + 1)
     return out
+
+
+def _seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = 0.0
+    if not 0 < value <= 1e8:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds")
+    return value
+
+
+def _count(text: str) -> int:
+    if not text.isdigit() or not int(text):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number from 1 on")
+    return int(text)
 
 
 def _positions(text: str) -> Union[str, list[int]]:
@@ -212,7 +244,7 @@ def _parser() -> argparse.ArgumentParser:
         default = "each, but all for sites with heads" if name == "patch" else "all"
         p.add_argument("--positions", type=_positions, help=f"each, all, or a list such as 0-3,7 (default: {default})")
         p.add_argument("--bos", action=argparse.BooleanOptionalAction, help="force or forbid a start token")
-        p.add_argument("--top", type=int, default=10, help="rows to print (default: %(default)s)")
+        p.add_argument("--top", type=_count, default=10, help="rows to print (default: %(default)s)")
         if name == "patch":
             p.add_argument("--direction", default="denoise", choices=("denoise", "noise"), help="default: %(default)s")
         else:
@@ -225,7 +257,7 @@ def _parser() -> argparse.ArgumentParser:
     model_options(box, required=False)
     box.add_argument("files", nargs="+", metavar="FILE", help="Python file, or - for stdin; with --model, m is the model")
     box.add_argument("--out", help="keep the files that the code writes in this folder")
-    box.add_argument("--timeout", type=float, default=60.0, help="seconds for each file (default: %(default)s)")
+    box.add_argument("--timeout", type=_seconds, default=60.0, help="seconds for each file (default: %(default)s)")
     box.add_argument("--threads", type=int, help="torch threads (default: OMP_NUM_THREADS or all cores)")
     for each in (p, box):
         each.add_argument("--memory-mb", type=int, default=4096, help="memory on top of the model (default: %(default)s)")
@@ -238,7 +270,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--no-run", dest="run", action="store_false", help="do not run it; take results.json from the folder")
     p = command("show", _show, "say what is in a capsule, without running it")
     p.add_argument("file")
-    p.add_argument("--code", action="store_true", help="print the script")
+    p.add_argument("--code", action="store_true", help="print the script and all other code that is not part of your conewise")
     p = command("run", _run, "run a capsule with the conewise inside it and print its results")
     p.add_argument("file")
     p.add_argument("--out", help="unpack to this new folder and keep it")
@@ -264,13 +296,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             status, data, text = args.func(args)
     except (ToolError, SandboxError, ValueError, OSError) as e:
         print(f"conewise {args.command}: {e}", file=sys.stderr)
-        return 2
+        return 1 if isinstance(e, capsule.ExperimentFailed) else 2
     except KeyboardInterrupt:
         return 130
-    if getattr(args, "json", False):
-        print(json.dumps(plain_data(data)))
-    elif text:
-        print(text)
+    try:
+        if getattr(args, "json", False):
+            print(json.dumps(plain_data(data)))
+        elif text:
+            print(text)
+        sys.stdout.flush()
+    except BrokenPipeError:  # `| head` has seen enough
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     return status
 
 

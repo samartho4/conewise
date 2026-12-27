@@ -23,6 +23,7 @@ import hashlib
 import importlib
 import io
 import json
+import math
 import os
 import platform
 import re
@@ -64,6 +65,10 @@ class CapsuleError(ValueError):
     """The file is not a sound capsule, or the experiment cannot be packed or run."""
 
 
+class ExperimentFailed(CapsuleError):
+    """The code of the experiment raised an exception or ended the process."""
+
+
 # --------------------------------------------------------------------------------------------------
 # Writing
 # --------------------------------------------------------------------------------------------------
@@ -77,6 +82,10 @@ def pack(source: AnyPath, out: AnyPath, run: bool = True, *, title: Optional[str
     """
     source, out = Path(source), Path(out)
     script = source / "experiment.py" if source.is_dir() else source
+    if not out.name or out.is_dir() or not os.access(out.parent, os.W_OK):  # before an experiment that may take hours
+        raise CapsuleError(f"cannot write {out}: give the name of a file in a folder that exists and that you may write to")
+    if out.exists() and not _is_capsule(out):
+        raise CapsuleError(f"{out} exists and is not a capsule; choose another name")
     members: dict[str, Union[bytes, Path]] = {"__main__.py": _MAIN.encode(), "experiment.py": script, **_own_source()}
     doc = _check_script(script)
     if source.is_dir():
@@ -98,9 +107,23 @@ def pack(source: AnyPath, out: AnyPath, run: bool = True, *, title: Optional[str
         members["results.json"] = json.dumps(record["results"], indent=1).encode()
         manifest |= {"models": record["models"], "seconds": record["seconds"]}
     elif source.is_dir() and (source / "results.json").is_file():
-        members["results.json"] = source / "results.json"
+        try:
+            results = json.loads((source / "results.json").read_text(encoding="utf-8"), parse_constant=str)
+        except ValueError as e:
+            raise CapsuleError(f"results.json is not JSON: {e}") from None
+        if not isinstance(results, dict):
+            raise CapsuleError("results.json must hold a dictionary")
+        members["results.json"] = json.dumps(results, indent=1).encode()
     _write(out, members, manifest)
     return manifest
+
+
+def _is_capsule(path: Path) -> bool:
+    try:
+        with zipfile.ZipFile(path) as z:
+            return "manifest.json" in z.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return False
 
 
 def _check_script(script: Path) -> str:
@@ -141,7 +164,10 @@ def versions() -> dict[str, str]:
 
 
 def _write(out: Path, members: dict[str, Union[bytes, Path]], manifest: dict) -> None:
-    hashes, size = {}, 0
+    hashes, size, folded = {}, 0, {}
+    for name in members:
+        if folded.setdefault(name.casefold(), name) != name:
+            raise CapsuleError(f"refused: {folded[name.casefold()]!r} and {name!r} are the same file on macOS and Windows")
     partial = out.with_name(out.name + ".part")
     try:
         with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as z:
@@ -154,6 +180,8 @@ def _write(out: Path, members: dict[str, Union[bytes, Path]], manifest: dict) ->
                         dst.write(chunk)
                         size += len(chunk)
                 hashes[name] = digest.hexdigest()
+                if name in ("experiment.py", "results.json") and z.getinfo(name).file_size > MAX_TEXT:
+                    raise CapsuleError(f"{name} is larger than {MAX_TEXT >> 20} MB; let the script write large arrays to files")
                 if size > MAX_BYTES or len(hashes) >= MAX_FILES:
                     raise CapsuleError(f"a capsule holds at most {MAX_BYTES >> 30} GB in {MAX_FILES:,} files")
             z.writestr("manifest.json", json.dumps(manifest | {"sha256": hashes}, indent=1))
@@ -183,6 +211,10 @@ def _opened(path: AnyPath) -> Iterator[tuple[zipfile.ZipFile, dict]]:
             manifest = json.loads(z.read("manifest.json"))
             if manifest.get("format") != FORMAT:
                 raise CapsuleError(f"capsule format {manifest.get('format')!r} is not supported; this is format {FORMAT}")
+            kinds = {"title": str, "created": str, "platform": str, "versions": dict, "models": list, "sha256": dict}
+            wrong = [k for k, kind in kinds.items() if not isinstance(manifest.get(k), kind)]
+            if wrong or any(not isinstance(m, dict) or not {"id", "revision"} <= m.keys() for m in manifest["models"]):
+                raise CapsuleError(f"not a sound capsule: its manifest is wrong or incomplete ({', '.join(wrong) or 'models'})")
             if sorted(names) != sorted(["manifest.json", *manifest["sha256"]]):
                 raise CapsuleError("refused: the files in it are not the ones that its manifest lists")
             yield z, manifest
@@ -233,17 +265,31 @@ def extract(path: AnyPath, folder: AnyPath) -> Path:
 
 
 def show(path: AnyPath) -> dict:
-    """What is in a capsule, without running any of it: manifest, file sizes, source and results."""
+    """What is in a capsule, without running any of it: manifest, file sizes, code and results.
+
+    ``code`` has every Python file that would run, except for the parts of conewise that are the same as in this
+    installation; ``files`` leaves out those parts, too.  ``unknown`` names the files that are neither the author's
+    experiment nor the conewise that you have: another version of it, or something that was put there.
+    """
     with _opened(path) as (z, manifest):
         text = {
             n: b"".join(_content(z, manifest, n)).decode("utf-8", "replace")
             for n in ("experiment.py", "results.json")
             if n in z.namelist()
         }
-        files = {e.filename: e.file_size for e in z.infolist() if not e.filename.startswith("conewise/")}
+        ours = {"__main__.py": _MAIN.encode(), **_own_source()}
+        ours = {n: c.read_bytes() if isinstance(c, Path) else c for n, c in ours.items()}
+        # Look at the content.  The checksums are the author's, and `python FILE.cone` starts before anything checks them.
+        same = {n for n in ours.keys() & manifest["sha256"].keys() if b"".join(_content(z, manifest, n)) == ours[n]}
+        files = {e.filename: e.file_size for e in z.infolist() if e.filename not in same or e.filename == "__main__.py"}
+        theirs = sorted(files.keys() - same, key=lambda n: (n != "experiment.py", not n.startswith("inputs/"), n))
+        code = {n: b"".join(_content(z, manifest, n)).decode("utf-8", "replace") for n in theirs if n.endswith(".py")}
+        expected = ("experiment.py", "results.json", "manifest.json", "conewise/LICENSE")
         about = {k: v for k, v in manifest.items() if k != "sha256"}
         return about | {
             "files": files,
+            "code": code,
+            "unknown": [n for n in theirs if n not in expected and not n.startswith("inputs/")],
             "source": text["experiment.py"],
             "results": json.loads(text.get("results.json", "null")),
         }
@@ -276,13 +322,14 @@ def verify(path: AnyPath, rtol: float = 1e-3, atol: float = 1e-4) -> Comparison:
 
 def _launch(folder: Path) -> dict:
     """Run an unpacked capsule in a new process.  What it prints is passed on to stderr."""
-    command, last = [sys.executable, str(folder / "__main__.py")], deque(maxlen=40)
+    command, last = [sys.executable, str(folder)], deque(maxlen=40)  # the folder: PYTHONSAFEPATH does not hide it
     with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace") as p:
         for line in p.stderr:
             sys.stderr.write(line)
             last.append(line)
     if p.returncode:
-        raise CapsuleError(f"the experiment failed with status {p.returncode}:\n{''.join(last)}")
+        kind = CapsuleError if p.returncode == 2 else ExperimentFailed
+        raise kind(f"the experiment failed with status {p.returncode}:\n{''.join(last)}")
     return json.loads((folder / "rerun.json").read_text(encoding="utf-8"))
 
 
@@ -303,20 +350,35 @@ def main(where: str, argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--rtol", type=float, default=1e-3, help="relative tolerance (default: %(default)s)")
     parser.add_argument("--atol", type=float, default=1e-4, help="absolute tolerance (default: %(default)s)")
     args = parser.parse_args(argv)
+    if argv is None:
+        del sys.argv[1:]  # these were for us, not for the experiment
     stdout = claim_stdout()
     with tempfile.TemporaryDirectory(prefix="conewise-run-", ignore_cleanup_errors=True) as tmp:
         try:
             folder = Path(where).resolve() if os.path.isdir(where) else extract(where, args.out or Path(tmp, "run"))
+            theirs = None  # read now: the experiment may write a file of this name itself
+            if (folder / "results.json").is_file():
+                theirs = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+            elif args.verify:
+                raise CapsuleError("there is nothing to compare with: the capsule was packed without results")
             record = _execute(folder)
+        except ExperimentFailed as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
         except CapsuleError as e:
             print(f"error: {e}", file=sys.stderr)
             return 2
-        (folder / "rerun.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
-        stdout.write(json.dumps(record["results"], indent=1).encode() + b"\n")
-        stdout.flush()
+        try:
+            stdout.write(json.dumps(record["results"], indent=1).encode() + b"\n")
+            stdout.flush()
+        except BrokenPipeError:  # `| head` has seen enough
+            os.dup2(os.open(os.devnull, os.O_WRONLY), stdout.fileno())
+        try:
+            (folder / "rerun.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+        except OSError as e:
+            print(f"note: rerun.json was not written: {e}", file=sys.stderr)
         same = True
-        if (folder / "results.json").is_file():
-            theirs = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+        if theirs is not None:
             comparison = compare(theirs, record["results"], args.rtol, args.atol)
             print(f"compared with the author's results: {comparison}", file=sys.stderr)
             same = comparison.ok
@@ -348,17 +410,22 @@ def _execute(folder: Path) -> dict:
         used = " and ".join(f"{k}=={manifest['versions'].get(k)}" for k in ("torch", "transformers"))
         raise CapsuleError(f"this capsule needs the package {e.name}; its author used {used}") from None
     models, load = [], cw.load
-    pinned = {m["id"]: m["revision"] for m in manifest["models"] if m.get("revision")}
+    pinned = {(m["id"], m.get("asked")): m["revision"] for m in manifest["models"] if m.get("revision")}
 
     def load_and_record(name: str, **options) -> Any:
-        if name in pinned:
-            options.setdefault("revision", pinned[name])
+        asked = options.get("revision")
+        if (str(name), asked) in pinned:
+            options["revision"] = pinned[str(name), asked]
         model = load(name, **options)
-        models.append({"id": str(name), "revision": commit(name, options.get("revision"))})
+        entry = {"id": str(name), "revision": commit(name, options.get("revision"))}
+        models.append(entry | ({"asked": asked} if asked else {}))
         return model
 
     cw.load, began = load_and_record, time.perf_counter()
-    results = importlib.import_module("experiment").main(cw)
+    try:
+        results = importlib.import_module("experiment").main(cw)
+    except SystemExit as e:
+        raise ExperimentFailed(f"it ended itself with sys.exit({e.code!r}) before it returned results") from None
     if not isinstance(results, dict):
         raise CapsuleError(f"main(cw) must return a dictionary, not {type(results).__name__}")
     seconds = round(time.perf_counter() - began, 3)
@@ -390,9 +457,16 @@ class Comparison:
         return "\n".join(lines)
 
 
+class _Nothing:
+    """Stands for a key that is missing; equal to nothing that JSON can hold."""
+
+    def __repr__(self) -> str:
+        return "nothing"
+
+
 def compare(expected: Any, got: Any, rtol: float = 1e-3, atol: float = 1e-4, keep: int = 5) -> Comparison:
-    """Compare nested results; numbers may differ by ``atol + rtol * |expected|``."""
-    out = Comparison()
+    """Compare nested results; numbers may differ by ``atol + rtol * |expected|``, but two integers must be equal."""
+    out, nothing = Comparison(), _Nothing()
 
     def differ(where: str, a: Any, b: Any) -> None:
         out.different += 1
@@ -402,14 +476,14 @@ def compare(expected: Any, got: Any, rtol: float = 1e-3, atol: float = 1e-4, kee
     def visit(where: str, a: Any, b: Any) -> None:
         if isinstance(a, dict) and isinstance(b, dict):
             for k in [*a, *(k for k in b if k not in a)]:
-                visit(f"{where}.{k}" if where else str(k), a.get(k, "nothing"), b.get(k, "nothing"))
+                visit(f"{where}.{k}" if where else str(k), a.get(k, nothing), b.get(k, nothing))
         elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
             for i, (x, y) in enumerate(zip(a, b, strict=True)):
                 visit(f"{where}[{i}]", x, y)
         else:
             out.compared += 1
-            numbers = all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (a, b))
-            same = abs(a - b) <= atol + rtol * abs(a) if numbers else type(a) is type(b) and a == b
+            a, b = _finite(a), _finite(b)
+            same = _same(a, b, rtol, atol)
             if not same:
                 differ(where, a, b)
 
@@ -417,7 +491,25 @@ def compare(expected: Any, got: Any, rtol: float = 1e-3, atol: float = 1e-4, kee
     return out
 
 
+def _finite(x: Any) -> Any:
+    """NaN and infinities as the strings that ``plain_data`` makes of them."""
+    if not isinstance(x, float) or math.isfinite(x):
+        return x
+    return "NaN" if math.isnan(x) else "Infinity" if x > 0 else "-Infinity"
+
+
+def _same(a: Any, b: Any, rtol: float, atol: float) -> bool:
+    numbers = all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (a, b))
+    if numbers and (isinstance(a, float) or isinstance(b, float)):
+        try:
+            return abs(a - b) <= atol + rtol * abs(a)
+        except OverflowError:  # an integer that no float can hold
+            return False
+    return (numbers or type(a) is type(b)) and a == b
+
+
 def _brief(x: Any) -> Any:
     if isinstance(x, (list, dict)):
         return f"{'a list' if isinstance(x, list) else 'a dictionary'} of {len(x)}"
+    x = "nothing" if isinstance(x, _Nothing) else x
     return x if not isinstance(x, str) or len(x) < 80 else x[:77] + "..."

@@ -1,12 +1,13 @@
-"""Review of the agent-facing part: sandbox, capsules, MCP server, command line.
+"""Regression tests from the review of the agent-facing part: sandbox, capsules, MCP server, command line.
 
-Part 1 has one test per confirmed problem.  They FAIL until it is fixed; the comment says what is wrong.
-Part 2 has risky cases that no other test covers and that hold.
+Part 1 has the problems that the review found.  Each docstring says what went wrong before it was fixed.
+Part 2 has risky cases that no other test covers and that held from the beginning.
 
 As in test_sandbox.py, every probe is harmless even if the sandbox did nothing at all: it touches files, sockets
 and processes that the test made itself, and loops and allocations are bounded.
 """
 
+import io
 import json
 import os
 import shutil
@@ -24,7 +25,7 @@ import torch
 import conewise as cw
 from conewise import capsule, cli, sandbox
 from conewise.capsule import CapsuleError, compare
-from conewise.mcp import TOOLS, Session, handle
+from conewise.mcp import TOOLS, Session, handle, serve
 from conewise.sandbox import Limits, SandboxError, WarmSandbox, looks_secret
 
 from .models import tiny
@@ -83,6 +84,7 @@ def test_verify_does_not_succeed_without_comparing(tmp_path, code, results):
         ({"found": "nothing"}, {}),  # "nothing" stands for a missing key
         ({}, {"found": "nothing"}),
         ({"x": float("inf")}, {"x": 5.0}),  # rtol * inf is inf; from a results.json that json.dump wrote
+        ({"n": 10**400}, {"n": 1.5}),  # OverflowError
     ],
 )
 def test_different_results_are_not_equal(author, rerun):
@@ -108,6 +110,26 @@ def test_show_reveals_code_hidden_in_the_packed_library(tmp_path, capsys):
     assert "conewise/plan.py" in capsys.readouterr().out
 
 
+def test_show_does_not_trust_the_checksums(tmp_path):
+    """The manifest can name the official checksum for a file with other content.  Unpacking notices, but ``python x.cone``
+    has started code of the archive before that."""
+    lies = rebuild(
+        pack(tmp_path, "def main(cw): return {}"),
+        tmp_path / "lies.cone",
+        change=lambda name, data: data + b"# more" if name == "conewise/capsule.py" else data,
+    )
+    with pytest.raises(CapsuleError, match="damaged: conewise/capsule.py"):
+        capsule.show(lies)
+
+
+def test_files_that_would_be_imported_first_are_pointed_out(tmp_path):
+    """Python looks for ``torch`` in the capsule before it looks anywhere else."""
+    added = [("torch.py", b"", 0o100644), ("conewise/_names.so", b"", 0o100644), ("inputs/data", b"", 0o100644)]
+    about = capsule.show(rebuild(pack(tmp_path, "def main(cw): return {}"), tmp_path / "more.cone", add=added))
+    assert about["unknown"] == ["conewise/_names.so", "torch.py"] and list(about["code"]) == ["experiment.py", "torch.py"]
+    assert capsule.show(tmp_path / "x.cone")["unknown"] == []
+
+
 def test_show_code_includes_the_code_of_run_python(tmp_path, capsys):
     """In a capsule from an MCP session the interesting code is in inputs/run_N.py, which --code does not print."""
     (tmp_path / "inputs").mkdir()
@@ -125,14 +147,16 @@ def test_show_code_does_not_print_text_direction_marks(tmp_path, capsys):
     assert not set(capsys.readouterr().out) & set("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 
-@pytest.mark.parametrize("key", ["title", "versions", "models"])
-def test_a_manifest_with_something_missing_is_refused(tmp_path, key):
-    """KeyError with a traceback from `show`, and for some keys also from `verify`, after the whole run."""
+@pytest.mark.parametrize("change", [{"title": None}, {"title": 3}, {"versions": []}, {"models": None}, {"models": [{}]}])
+def test_a_manifest_that_is_wrong_is_refused(tmp_path, change):
+    """A traceback from `show`, and for some keys also from `verify`, after the whole run.  ``None``: the key is missing."""
 
-    def without(name, data):
-        return json.dumps({k: v for k, v in json.loads(data).items() if k != key}).encode() if name == "manifest.json" else data
+    def altered(name, data):
+        if name != "manifest.json":
+            return data
+        return json.dumps({k: v for k, v in (json.loads(data) | change).items() if v is not None}).encode()
 
-    bad = rebuild(pack(tmp_path, "def main(cw): return {}"), tmp_path / "bad.cone", change=without)
+    bad = rebuild(pack(tmp_path, "def main(cw): return {}"), tmp_path / "bad.cone", change=altered)
     assert cli.main(["show", str(bad)]) == 2
 
 
@@ -196,6 +220,14 @@ def test_results_are_printed_even_if_the_folder_cannot_be_written(tmp_path):
     assert '"x": 1' in python(tmp_path / "unpacked").stdout
 
 
+def test_an_experiment_does_not_get_the_options_of_the_capsule(tmp_path):
+    """sys.argv still has --verify, so a script with an ArgumentParser runs with `conewise verify` and as `python x.cone`, but
+    `python x.cone --verify` says "unrecognized arguments: --verify"."""
+    code = "import argparse\ndef main(cw):\n    argparse.ArgumentParser().parse_args()\n    return {'x': 1}"
+    p = python(pack(tmp_path, code, results={"x": 1}), "--verify")
+    assert p.returncode == 0, p.stderr
+
+
 def test_capsules_run_in_safe_path_mode(tmp_path):
     """_launch starts folder/__main__.py, whose folder is not on sys.path if PYTHONSAFEPATH is set.  Starting the folder
     itself would work."""
@@ -235,40 +267,43 @@ def session(folder, tmp_path):
 
 
 PATCH = "patch"
-REPLAYS = {
-    # The sandbox undoes these after each run.  The capsule runs all steps in one process, so they last until its end.
-    "weights changed in place": [
-        "with torch.no_grad(): m.hf.transformer.h[1].attn.c_proj.weight.zero_()\nresult = 1",
-        PATCH,
-    ],
-    "a hook that stays": [
-        "m.hf.lm_head.register_forward_hook(lambda module, x, out: out * 0)\nresult = 1",
-        "result = m.hf(pair_1.clean).logits.abs().sum()",
-    ],
-    "a pair changed in place": ["pair_1.clean[0, 3] = 5\nresult = 1", PATCH],
-    "gradients switched off": ["torch.set_grad_enabled(False)\nresult = 1", "result = torch.is_grad_enabled()"],
-    # Every run gets an empty folder.  The capsule runs all of them in one.
-    "the same folder twice": ["import os\nos.mkdir('plots')\nresult = 1"] * 2,
-    # The sandbox says "ok" and returns nothing.  The capsule stops, and all other results are lost.
-    "a result that is not plain data": ["result = {(0, 1): 0.5}"],
-    # The sandbox says "ok".  The capsule ends without results, and with status 0.
-    "sys.exit(0)": ["import sys\nresult = 1\nsys.exit(0)"],
-    # The sandbox returns nothing, the capsule all of it.
-    "a result that is too large": ["result = list(range(300_000))"],
+STEPS = [
+    # The sandbox undoes these after each run.  The capsule runs all steps in one process, so they used to last until its end.
+    "with torch.no_grad(): m.hf.transformer.h[1].attn.c_proj.weight.zero_()\nresult = 1",
+    PATCH,
+    "m.hf.lm_head.register_forward_hook(lambda module, x, out: out * 0)\nresult = 1",
+    "result = m.hf(pair_1.clean).logits.abs().sum()",
+    "pair_1.clean[0, 3] = 5\nresult = 1",
+    PATCH,
+    "torch.set_grad_enabled(False)\ntorch.set_default_dtype(torch.float64)\nresult = 1",
+    "result = [torch.is_grad_enabled(), str(torch.zeros(1).dtype)]",
+    "m.tokenizer.add_tokens(['mary went'])\nresult = 1",
+    "result = m.tokenizer('john mary went')['input_ids']",
+    "import sys\nresult = 1\nsys.stdout.close()",
+    "print('still there')\nresult = 2",
+    # Every run gets an empty folder.  The capsule ran all of them in one.
+    "import os\nos.mkdir('plots')\nresult = 1",
+    "import os\nos.mkdir('plots')\nresult = 2",
+    # The sandbox says "ok" and returns nothing.  The capsule stopped, and all other results were lost.
+    "result = {(0, 1): 0.5}",
+    # The sandbox says "ok".  The capsule ended without results, and with status 0.
+    "import sys\nresult = 1\nsys.exit(0)",
+    # The sandbox returns nothing, and the capsule returned all of it.
+    "result = list(range(300_000))",
     # The sandbox waits for threads before it looks at `result`.
-    "a thread that sets the result": [
-        "import threading, time\ndef work():\n    global result\n    time.sleep(0.5)\n    result = 7\n"
-        "threading.Thread(target=work).start()"
-    ],
-}
+    "import threading, time\ndef work():\n    global result\n    time.sleep(0.5)\n    result = 7\n"
+    "threading.Thread(target=work).start()",
+    # Processes find a function of the code in the module __main__.
+    "import multiprocessing as mp\ndef f(x): return x + 1\nwith mp.get_context('fork').Pool(1) as p: result = p.map(f, [1])",
+]
 
 
+@needs("namespaces")  # for the pool
 @can_confine
-@pytest.mark.parametrize("steps", REPLAYS.values(), ids=REPLAYS.keys())
-def test_a_saved_session_repeats_its_results(session, steps):
-    """`run_python` answered "ok" to each step, so the capsule must give the same results.  One such call spoils every
-    capsule of the session: the call cannot be taken back."""
-    for step in steps:
+def test_a_saved_session_repeats_its_results(session):
+    """`run_python` answers "ok" to each step, so the capsule must give the same results.  Any one of these calls used to
+    spoil every capsule of its session, and a call cannot be taken back."""
+    for step in STEPS:
         if step == PATCH:
             call(session, "patch", pair_id="pair_1", site="z")
         else:
@@ -295,18 +330,29 @@ def test_a_local_model_is_recorded_with_its_full_path(folder, tmp_path, monkeypa
     assert repr(folder) in session.as_script("t")
 
 
-def test_a_second_session_keeps_the_results_of_the_first(folder, tmp_path):
-    """The guide configures one fixed --workspace, and clients start a new server for each conversation.  Numbering starts
-    again at 1, so the "file with every value" of an earlier conversation is silently replaced by other numbers.
-    The tools that do this also declare readOnlyHint."""
-    files = []
-    for foil in (" john", " ann"):
+@pytest.mark.parametrize("at_once", [False, True])
+def test_sessions_with_one_workspace_keep_each_others_results(folder, tmp_path, at_once):
+    """The guide configures one fixed --workspace, and clients start a new server for each conversation.  Numbering started
+    again at 1, so the "file with every value" of another conversation was silently replaced by other numbers."""
+
+    def start(foil):
         session = Session(tmp_path)
         call(session, "load_model", name=folder)
-        _, pair = call(session, "make_pair", **QUESTION | {"foil": foil})
-        _, about = call(session, "patch", pair_id=pair["pair_id"], site="z")
-        files.append((Path(about["file"]), Path(about["file"]).read_text()))
-    assert files[0][0].read_text() == files[0][1]
+        return session, call(session, "make_pair", **QUESTION | {"foil": foil})[1]["pair_id"]
+
+    def patch(session, pair_id):
+        path = Path(call(session, "patch", pair_id=pair_id, site="z")[1]["file"])
+        return path, path.read_text()
+
+    first = start(" john")
+    if at_once:
+        second = start(" ann")
+        path, before = patch(*first)
+        other, _ = patch(*second)
+    else:
+        path, before = patch(*first)
+        other, _ = patch(*start(" ann"))
+    assert other != path and path.read_text() == before
 
 
 # ---- answers of the MCP server ---------------------------------------------------------------------
@@ -358,7 +404,7 @@ def test_the_workspace_gets_the_complete_result_of_run_python(session):
     results", and answers name "a JSON file with every value"."""
     _, about = call(session, "run_python", code="result = ['some text'] * 2000")
     assert about["result"] is None
-    assert [p for p in session.workspace.rglob("*.json") if p.read_text().count("some text") == 2000]
+    assert json.loads(Path(about["file"]).read_text())["result"] == ["some text"] * 2000
 
 
 @pytest.fixture(scope="module")
@@ -413,6 +459,19 @@ def test_a_prompt_that_is_too_long_is_explained(session):
         session, "make_pair", True, clean="ann " * 80 + "john", corrupt="ann " * 80 + "mary", answer="mary", foil="john"
     )
     assert "64" in text
+
+
+def test_serve_can_write_to_any_stream(tmp_path):
+    """Watching for a client that is gone needs a real pipe.  Other streams must work without."""
+    sink = io.BytesIO()
+    serve(Session(tmp_path), [b'{"jsonrpc": "2.0", "id": 1, "method": "ping"}\n'], sink)
+    assert json.loads(sink.getvalue()) == {"jsonrpc": "2.0", "id": 1, "result": {}}
+
+
+def test_status_says_what_the_sandbox_can_do_before_it_is_used(tmp_path):
+    """It said "not started"."""
+    _, about = call(Session(tmp_path), "status")
+    assert {"strict", "missing"} <= about["sandbox"].keys()
 
 
 @pytest.fixture
@@ -662,6 +721,73 @@ def test_pools_work_the_way_python_3_14_starts_them():
 
 
 @can_confine
+def test_setup_and_runs_can_choose_how_processes_start():
+    """Making fork the default must not settle the matter: set_start_method() works only once."""
+    choose = "import multiprocessing as mp\nmp.set_start_method('spawn')"
+    ask = "import multiprocessing as mp\nresult = mp.get_start_method()"
+    with WarmSandbox() as box:
+        assert box.run(ask).value == "fork" and box.run(f"{choose}\n{ask}").value == "spawn"
+    with WarmSandbox(choose) as box:
+        assert box.run(ask).value == "spawn"
+
+
+@can_confine
+def test_a_file_that_setup_mapped_is_not_changed(tmp_path):
+    """A writable mapping gets around everything that protects files.  A run may write to it, but only for itself."""
+    path = tmp_path / "data"
+    path.write_bytes(bytes(8192))
+    with WarmSandbox(f"import mmap\nf = open({str(path)!r}, 'r+b')\nx = mmap.mmap(f.fileno(), 0)\nx[5000] = 7") as box:
+        assert box.run("x[0] = 1\nresult = [x[0], x[5000]]").value == [1, 7]
+        assert box.run("result = x[0]").value == 0
+    assert path.read_bytes() == bytes(5000) + b"\7" + bytes(3191)
+
+
+@can_confine
+def test_shared_memory_of_the_setup_does_not_count_against_a_run():
+    """Runs get a copy, which is not their doing.  A copy that would take long is refused, with advice."""
+    with WarmSandbox("import mmap\nx = mmap.mmap(-1, 30 << 20)\nx[:] = b'1' * (30 << 20)", Limits(memory_mb=20)) as box:
+        assert box.run("import time\ntime.sleep(0.3)\nresult = x[-1]").value == ord("1")
+    with pytest.raises(SandboxError, match="shared memory.*ordinary tensors"):
+        WarmSandbox(f"import mmap\nx = mmap.mmap(-1, {sandbox.SHARED_MB + 1} << 20)")
+
+
+@can_confine
+def test_a_stream_that_setup_kept_is_not_lost():
+    with WarmSandbox("import functools, sys\nlog = functools.partial(print, file=sys.stdout)") as box:
+        assert box.run("log('hello')").stdout == "hello\n"
+
+
+@can_confine
+def test_a_program_that_a_run_starts_gets_no_extra_memory():
+    """It does not hold the model any more, so all of its memory is its own."""
+    code = (
+        "import subprocess, sys\nsubprocess.run([sys.executable, '-c', 'import time; x = b\"1\" * 60_000_000; time.sleep(5)'])"
+    )
+    with WarmSandbox("x = b'1' * 50_000_000", Limits(memory_mb=40)) as box:
+        assert box.run(code).exit == "memory"
+
+
+@can_confine
+def test_a_replaced_server_leaves_no_log_behind(tmp_path):
+    with WarmSandbox(workdir=tmp_path) as box:
+        for _ in range(2):
+            box._server.kill()
+            box._server.wait()
+            box.run("")
+        assert len(os.listdir(tmp_path)) == 1
+    assert os.listdir(tmp_path) == []
+
+
+@can_confine
+def test_a_token_for_the_download_stays_with_the_setup():
+    """`conewise box --model` could not load a gated model, because HF_TOKEN was removed for the loading step, too."""
+    seen = "import os\nseen = os.environ.get('HF_TOKEN')"
+    with WarmSandbox(seen, setup_env={"HF_TOKEN": "dummy"}) as box:
+        r = box.run("import os\nresult = [seen, 'HF_TOKEN' in os.environ, 'dummy' in open('/proc/self/environ').read()]")
+    assert r.value == ["dummy", False, False]
+
+
+@can_confine
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_git_works_inside(monkeypatch):
     """GIT_CONFIG_KEY_0 is removed because of the KEY in its name, but GIT_CONFIG_COUNT is not.  Every git command then fails
@@ -700,6 +826,40 @@ def test_the_output_folder_is_left_as_it_was(tmp_path):
 
 
 # ---- the command line ------------------------------------------------------------------------------
+@can_confine
+def test_box_finds_what_is_next_to_the_script(tmp_path, capsys):
+    """Other modules in the folder of the script, and __file__, as with ``python script.py``."""
+    (tmp_path / "helper_of_review.py").write_text("x = 41")
+    (tmp_path / "a.py").write_text(
+        "import helper_of_review as h\nfrom pathlib import Path\nresult = [h.x, Path(__file__).parent.name]"
+    )
+    assert cli.main(["box", str(tmp_path / "a.py")]) == 0
+    assert capsys.readouterr().out == f"result = [41, {json.dumps(tmp_path.name)}]\n"
+
+
+@can_confine
+def test_what_is_next_to_the_script_does_not_run_in_the_setup(tmp_path):
+    """The setup runs with all rights, so it must not find an agent's torch.py before the real one."""
+    (tmp_path / "torch.py").write_text(f"open({str(tmp_path / 'mark')!r}, 'w').close()")
+    (tmp_path / "a.py").write_text("result = 1")
+    assert cli.main(["box", "--model", str(tmp_path / "no such model"), str(tmp_path / "a.py")]) == 2
+    assert not (tmp_path / "mark").exists()
+
+
+def test_python_m_conewise():
+    p = python("-m", "conewise", "--version")
+    assert (p.returncode, p.stdout) == (0, f"conewise {cw.__version__}\n"), p.stderr
+
+
+@can_confine
+def test_files_that_will_be_deleted_are_mentioned(tmp_path, capsys):
+    """Without --out everything a script writes is deleted at the end, and the command does not say a word about it."""
+    (tmp_path / "a.py").write_text("open('plot.png', 'w').write('hours of work')")
+    assert cli.main(["box", str(tmp_path / "a.py")]) == 0
+    printed = capsys.readouterr()
+    assert "--out" in printed.out + printed.err
+
+
 @pytest.mark.parametrize(
     "arguments",
     [

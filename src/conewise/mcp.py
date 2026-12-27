@@ -10,15 +10,21 @@ can read and run again.
 
 from __future__ import annotations
 
+import ast
+import copy
 import json
 import math
 import os
 import random
-import runpy
+import re
+import select
+import stat
 import sys
 import tempfile
+import threading
 import time
 import traceback
+import types
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO, Optional, Union
@@ -30,7 +36,7 @@ from . import capsule
 from ._names import HEAD_SITES, SITES, ToolError
 from .capsule import claim_stdout
 from .model import Model, Pair, load
-from .sandbox import Limits, WarmSandbox, plain_data
+from .sandbox import Limits, WarmSandbox, open_doors, plain, plain_data, probe
 from .sweep import Grid
 
 VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18")  # of the protocol, oldest first
@@ -63,9 +69,53 @@ def difference(m: Model, pair: Pair, layer: int) -> torch.Tensor:
 
 
 def snippet(name: str, **scope: Any) -> Any:
-    """Run ``inputs/<name>.py`` as run_python did, and return its ``result``."""
-    seed()
-    return plain_data(runpy.run_path(f"inputs/{name}.py", scope, "__main__").get("result"))
+    """Run ``inputs/<name>.py`` as run_python did, and return its ``result``.
+
+    There it had a process and a folder of its own.  Here it gets copies of the model and the pairs, an empty folder, output
+    streams of its own, and a ``__main__`` module, and global settings are put back.  So what it changes does not reach the
+    steps after it.
+    """
+    source = Path("inputs", f"{name}.py").read_text(encoding="utf-8")
+    module = types.ModuleType("__main__")  # where pickle, and so a pool of processes, looks for its functions
+    module.__dict__.update({k: _copy(v) for k, v in scope.items()})
+    home, streams, threads = os.getcwd(), (sys.stdout, sys.stderr), threading.enumerate()
+    before, grad, dtype = sys.modules["__main__"], torch.is_grad_enabled(), torch.get_default_dtype()
+    folder = tempfile.mkdtemp(prefix=f"{name}-", dir=home if os.access(home, os.W_OK) else None)
+    with open(os.dup(2), "w", encoding="utf-8", errors="backslashreplace", buffering=1) as out:
+        try:
+            sys.modules["__main__"], sys.stdout, sys.stderr = module, out, out
+            os.chdir(folder)
+            seed()
+            exec(compile(source, f"{name}.py", "exec", dont_inherit=True), module.__dict__)
+            for t in threading.enumerate():
+                if t not in threads and not t.daemon:
+                    t.join()
+        except SystemExit as e:
+            if e.code not in (None, 0):
+                raise RuntimeError(f"{name} ended with {e.code!r}") from None
+        finally:
+            sys.modules["__main__"], (sys.stdout, sys.stderr) = before, streams
+            os.chdir(home)
+            torch.set_grad_enabled(grad)
+            torch.set_default_dtype(dtype)
+    try:
+        text = json.dumps(module.__dict__.get("result"), default=plain)
+    except (TypeError, ValueError, RecursionError):
+        return None  # as the sandbox did, with a note
+    return plain_data(json.loads(text)) if len(text) <= Limits.value_bytes else None
+
+
+def _copy(x: Any) -> Any:
+    """What a snippet may change without an effect on the steps after it: the model and its tokenizer, pairs, results."""
+    if isinstance(x, Model):
+        try:
+            fresh = Model(copy.deepcopy(x.hf), copy.deepcopy(x.tokenizer))
+        except Exception as e:  # it holds something that cannot be copied
+            print(f"note: this model cannot be copied, so changes to it reach later steps: {e}", file=sys.stderr)
+            return x
+        fresh._reuse = x._reuse
+        return fresh
+    return copy.deepcopy(x) if isinstance(x, (Pair, dict)) else x
 
 
 def seed() -> None:
@@ -122,8 +172,10 @@ class Session:
         self.script: list[str] = []  # the body of main(cw)
         self.results: dict[str, Any] = {}  # what that main returns
         self.snippets: dict[str, str] = {}
-        self.count = 0
+        numbered = (re.fullmatch(r"[a-z]+_(\d+)\.json", f.name) for f in self.workspace.iterdir())
+        self.count = max((int(n[1]) for n in numbered if n), default=0)  # go on after earlier sessions
         self.box: Optional[WarmSandbox] = None
+        self.support: Optional[dict] = None  # what the sandbox could do here, asked before it is needed
         self.warm: list[str] = []  # what the sandbox runs before the first snippet
         self.fed = 0  # how many of these lines it has run
 
@@ -132,21 +184,35 @@ class Session:
             self.box.close()
         self.box, self.fed = None, 0
 
+    def _next(self, kind: str) -> str:
+        """A name for a result and its file that no other session in this workspace has, also none that runs right now."""
+        while True:
+            self.count += 1
+            name = f"{kind}_{self.count}"
+            try:
+                (self.workspace / f"{name}.json").touch(exist_ok=False)
+                return name
+            except FileExistsError:
+                pass
+
     def _evaluate(self, kind: str, source: str) -> tuple[str, Any]:
         """Evaluate a line, name its value, and keep the line if it worked.
 
         Arguments get into ``source`` as the ``repr`` of JSON values that :func:`check` has accepted.
         """
-        name = f"{kind}_{self.count + 1}"
         value = eval(source, self.scope)
-        self.count += 1
+        name = self._next(kind)
         self.scope[name] = value
         self.script.append(f"{name} = {source}")
         return name, value
 
-    def _record(self, name: str, source: str, value: Any) -> None:
+    def _record(self, name: str, source: str, value: Any, everything: dict) -> str:
+        """Keep a value for the next capsule, and ``everything`` in a file of the workspace; returns its path."""
         self.script.append(f"out[{name!r}] = {source}")
         self.results[name] = plain_data(value)
+        path = self.workspace / f"{name}.json"
+        path.write_text(json.dumps({"id": name} | everything))
+        return str(path)
 
     def _model(self) -> Model:
         if self.m is None:
@@ -162,6 +228,7 @@ class Session:
 
     # ---- tools ---------------------------------------------------------------------------------
     def load_model(self, name: str, dtype: str = "auto") -> tuple[str, dict]:
+        name = os.path.abspath(name) if os.path.isdir(name) else name  # a capsule runs in another folder
         m = load(name, dtype=dtype, device=self.device)
         self.close()
         self.m = self.scope["m"] = m
@@ -187,13 +254,22 @@ class Session:
                 raise ToolError(f"prompt {i + 1}: {self._explain_lengths(a, b)}")
             if a == b:
                 raise ToolError(f"prompt {i + 1} has the same tokens in clean and corrupt, so there is nothing to patch")
+        most = getattr(m.engine.config, "max_position_embeddings", None)
+        longest = max(len(x) for side in ids for x in side) + bool(bos)
+        if most and longest > most:
+            raise ToolError(
+                f"the longest prompt has {longest:,} tokens, and this model takes at most {most:,}; use a shorter one"
+            )
         notes = self._check_answers(n, answer, foil)
 
         options = "" if bos is None else f", bos={bos}"
-        name, pair = self._evaluate("pair", f"m.pair({clean!r}, {corrupt!r}, {answer!r}, {foil!r}{options})")
+        source = f"m.pair({clean!r}, {corrupt!r}, {answer!r}, {foil!r}{options})"
+        values = metric(m, eval(source, self.scope))
+        if any(isinstance(x, str) for side in values.values() for x in side):
+            raise ToolError("the logits of this model are not finite (NaN or infinity) on these prompts; try dtype float32")
+        name, pair = self._evaluate("pair", source)
         self.warm.append(self.script[-1])
-        values = metric(m, pair)
-        self._record(name, f"metric(m, {name})", values)
+        path = self._record(name, f"metric(m, {name})", values, {"call": source, "metric": values})
         on_clean, on_corrupt = np.mean(values["clean"]), np.mean(values["corrupt"])
         if on_clean <= on_corrupt:
             notes.append("the clean prompts do not favour the answer more than the corrupt ones do; check answer and foil")
@@ -208,7 +284,7 @@ class Session:
         if n > 1:
             text.append(f"these are the tokens of the first prompt; positions that differ in any prompt: {differs}")
         about = {"pair_id": name, "prompts": n, "tokens": self.tokens[name][:200], "differs": differs,
-                 "clean": float(on_clean), "corrupt": float(on_corrupt), "notes": notes}  # fmt: skip
+                 "clean": float(on_clean), "corrupt": float(on_corrupt), "notes": notes, "file": path}  # fmt: skip
         return "\n".join(text), about
 
     def _explain_lengths(self, a: list[int], b: list[int]) -> str:
@@ -235,8 +311,10 @@ class Session:
                 raise ToolError(f"{name} is empty")
             long = next((t for t in ids if len(t) > 1), None)
             if long:
-                parts = [self.m.tokenizer.decode([t]) for t in long]
-                notes.append(f"{name} is more than one token, {parts}; only the first counts")
+                parts = [self.m.tokenizer.decode([t]) for t in long[:6]]
+                notes.append(
+                    f"{name} is more than one token ({len(long):,}), {parts}{' ...' * (len(long) > 6)}; only the first counts"
+                )
             first.append([t[0] for t in ids])
         if any(a == b for a, b in zip(*first, strict=True)):
             raise ToolError("answer and foil begin with the same token, so the metric would always be 0")
@@ -246,9 +324,11 @@ class Session:
         """Tokens side by side.  Of long prompts, only what is near a difference."""
         n = max(len(clean), len(corrupt))
         a, b = ([repr(self.m.tokenizer.decode([t])) for t in side] + [""] * (n - len(side)) for side in (clean, corrupt))
-        differs = [x != y for x, y in zip(a, b, strict=True)]
+        differs = [
+            i >= min(len(clean), len(corrupt)) or clean[i] != corrupt[i] for i in range(n)
+        ]  # part of a character has no text
         shown = [i for i in range(n) if n <= most or any(differs[max(0, i - 2) : i + 3])][:most]
-        width = max(5, *(len(a[i]) for i in shown))
+        width = max([5, *(len(a[i]) for i in shown)])
         lines = [f"{'pos':>5}  {'clean':<{width}}  corrupt"]
         for last, i in zip([-1, *shown], shown):
             lines += ["  ..."] if i > last + 1 else []
@@ -280,8 +360,8 @@ class Session:
         if any(l >= self.m.n_layers for l in layers):
             raise ToolError(f"layers go from 0 to {self.m.n_layers - 1}")
 
-    def _where(self, pair_id: str, site: str, positions, layers=None, heads=None) -> str:
-        """The arguments that say where to intervene, as source."""
+    def check_places(self, pair_id: str, site: str, positions, layers=None, heads=None) -> int:
+        """The number of interventions; a ``ToolError`` if one of the places does not exist."""
         self._layers(pair_id, layers or [])
         T, by_head = self.scope[pair_id].clean.shape[1], site in HEAD_SITES
         if heads is not None and not by_head:
@@ -291,7 +371,11 @@ class Session:
         if isinstance(positions, list) and any(p >= T for p in positions):
             raise ToolError(f"positions go from 0 to {T - 1}")
         n = len(layers or range(self.m.n_layers)) * (len(heads or range(self.m.n_heads)) if by_head else 1)
-        n *= {"each": T, "all": 1}[positions] if isinstance(positions, str) else len(positions)
+        return n * ({"each": T, "all": 1}[positions] if isinstance(positions, str) else len(positions))
+
+    def _where(self, pair_id: str, site: str, positions, layers=None, heads=None) -> str:
+        """The arguments that say where to intervene, as source."""
+        n = self.check_places(pair_id, site, positions, layers, heads)
         if n > MAX_INTERVENTIONS:
             raise ToolError(f"that is {n:,} interventions, more than {MAX_INTERVENTIONS:,}; choose layers, heads or positions")
         given = {"positions": positions, "layers": layers, "units": heads}
@@ -299,18 +383,16 @@ class Session:
 
     def _sweep(self, kind: str, source: str, pair_id: str, top_k: int, meaning: str) -> tuple[str, dict]:
         name, grid = self._evaluate(kind, source)
-        self._record(name, f"numbers({name})", numbers(grid))
-        path = self.workspace / f"{name}.json"
-        path.write_text(json.dumps({"id": name, "call": source} | grid_data(grid)))
+        path = self._record(name, f"numbers({name})", numbers(grid), {"call": source} | grid_data(grid))
         base, target = float(grid.base.mean()), None if grid.target is None else float(grid.target.detach().mean())
         n, work = grid.effect().numel(), grid.plan.explain().splitlines()[-1].removeprefix("  -> ")
         gap = "" if target is None else f", {target:+.3f} in the run patched from"
-        if target is not None and abs(target - base) < 1e-6:
-            gap += "; these are equal, so there is no gap to close and the effects mean nothing"
+        if target is not None and bool(grid.effect().isnan().all()):
+            gap += "; there is no gap to close, so a share of it is not defined and all effects are nan"
         text = [f"{name}: {source}", meaning, f"metric {base:+.3f} before{gap}", grid_table(grid, top_k, self.tokens[pair_id]),
                 f"{min(top_k, n)} of {n:,} interventions; {work}", f"all values: {path}"]  # fmt: skip
         about = {"id": name, "call": source, "base": base, "target": target, "top": grid.top(top_k), "interventions": n,
-                 "work": work, "file": str(path)}  # fmt: skip
+                 "work": work, "file": path}  # fmt: skip
         return "\n".join(text), plain_data(about)
 
     def run_python(self, code: str, timeout: float = 60.0) -> tuple[str, dict]:
@@ -328,19 +410,22 @@ class Session:
         value = json.dumps(plain_data(r.value))
         parts = {"stdout": r.stdout, "stderr": r.stderr, "result": "" if r.value is None else _clip(value)}
         text += [f"--- {k}\n{v.rstrip()}" for k, v in parts.items() if v]
-        text += ["--- files\n" + "\n".join(r.files[:50])] if r.files else []
+        many = f" (the first 50 of {len(r.files):,})" if len(r.files) > 50 else ""
+        text += [f"--- files{many}\n" + "\n".join(r.files[:50])] if r.files else []
+        doors = open_doors(r.isolation)
+        text += [f"WARNING, not confined on this machine: {'; '.join(doors)}"] if doors else []
         about = {"exit": r.exit, "seconds": round(r.seconds, 3), "startup_ms": round(r.startup_ms, 1), "stdout": r.stdout,
                  "stderr": r.stderr, "result": json.loads(value) if len(value) <= MOST else None,
-                 "files": r.files[:50]}  # fmt: skip
+                 "files": r.files[:50], "warnings": doors}  # fmt: skip
         if not r.ok:
             raise ToolError("\n".join(text), about)
-        self.count += 1
-        name = f"run_{self.count}"
+        name = self._next("run")
         scope = ", ".join(f"{k}={k}" for k in ["torch", "m", *self.tokens])
         self.snippets[name] = code
-        self._record(name, f"snippet({name!r}, cw=cw, {scope}, results=dict(out))", r.value)
+        call = f"snippet({name!r}, cw=cw, {scope}, results=dict(out))"
+        path = self._record(name, call, r.value, {"code": code, "result": plain_data(r.value), "files": r.files})
         text[0] = f"{name}: {text[0]}"
-        return "\n".join(text), {"id": name} | about
+        return "\n".join([*text, f"all values: {path}"]), {"id": name} | about | {"file": path}
 
     def save_capsule(self, path: str, title: str, check: bool = False) -> tuple[str, dict]:
         if not self.results:
@@ -361,8 +446,15 @@ class Session:
         for model in self.models:
             if model["revision"] is None:
                 text += f"\nnote: {model['id']} is not from the Hugging Face Hub, so the capsule needs it at this path"
+        for name, code in self.snippets.items():
+            for path in _local_paths(code):
+                text += f"\nnote: {name} uses {path}, which is not in the capsule, so it works only where that exists"
         if check:
-            outcome = capsule.verify(out)
+            try:
+                outcome = capsule.verify(out)
+            except capsule.CapsuleError as e:
+                out.unlink()
+                raise ToolError(f"nothing was saved, because the capsule does not run: {e}") from None
             text += f"\nran it once more in a new process: {outcome}"
             about["verified"] = outcome.ok
         return text, about
@@ -379,10 +471,19 @@ class Session:
         )
 
     def status(self) -> tuple[str, dict]:
-        box = "not started" if self.box is None else self.box.isolation
+        if self.box is None and self.support is None:
+            self.support = probe()
+        box = self.support if self.box is None else self.box.isolation
         about = {"model": self.models[-1] if self.m is not None else None, "pairs": list(self.tokens),
                  "results": list(self.results), "workspace": str(self.workspace), "sandbox": box}  # fmt: skip
         return "\n".join(f"{k}: {json.dumps(v)}" for k, v in about.items()), about
+
+
+def _local_paths(code: str) -> list[str]:
+    """Absolute paths in Python source that exist on this machine."""
+    texts = {n.value for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    paths = [x for x in texts if x.startswith(("/", "~/")) and not x.startswith(("/dev/", "/proc/", "/sys/"))]
+    return sorted(x for x in paths if x not in ("/", "/tmp") and os.path.exists(os.path.expanduser(x)))
 
 
 _TEXT = {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 256}]}
@@ -412,9 +513,10 @@ _WHERE = {
 }
 
 
-def _tool(name: str, description: str, /, required: Sequence[str] = (), writes: bool = False, **properties: dict) -> dict:
+def _tool(name: str, description: str, /, required: Sequence[str] = (), **properties: dict) -> dict:
     schema = {"type": "object", "properties": properties, "required": list(required), "additionalProperties": False}
-    hints = {"readOnlyHint": not writes, "destructiveHint": False, "openWorldHint": name == "load_model"}
+    # All but status add files to the workspace, and none of them changes one that is there.
+    hints = {"readOnlyHint": name == "status", "destructiveHint": False, "openWorldHint": name == "load_model"}
     return {"name": name, "description": description, "inputSchema": schema, "annotations": hints}
 
 
@@ -482,9 +584,9 @@ TOOLS = [
         "Run Python with the model loaded. In scope: m (conewise Model; m.hf is the Hugging Face model), cw, torch, every "
         "pair by its id, and results, a dictionary with the numbers of earlier calls by id. Leave what you want back in a "
         "variable named result. Every call starts fresh in its own folder, has no network and cannot change other files. "
-        "The first call loads the model once more; later ones start in milliseconds.",
+        "There is no __file__, and a DataLoader needs num_workers=0. The first call loads the model once more; later ones "
+        "start in milliseconds.",
         required=["code"],
-        writes=True,
         code={"type": "string", "minLength": 1},
         timeout=_with({"type": "number", "exclusiveMinimum": 0, "maximum": 3600}, "Seconds, default 60."),
     ),
@@ -493,7 +595,6 @@ TOOLS = [
         "Write the results so far, with a script that repeats the calls, into one .cone file that runs on any machine with "
         "torch and transformers.",
         required=["path", "title"],
-        writes=True,
         path=_with({"type": "string", "minLength": 1}, "File name. A relative name goes to the workspace."),
         title=_with({"type": "string", "minLength": 1, "maxLength": 200}, "What the experiment shows, in one line."),
         check=_with({"type": "boolean"}, "Run it once more in a new process to make sure. Loads the model again."),
@@ -550,21 +651,45 @@ def check(schema: dict, value: Any, where: str = "arguments") -> None:
             check(properties[name], item, name)
 
 
+def _unconfined(tool: dict) -> dict:
+    """The description of a tool for a server that was started with --no-strict: what run_python promises may not hold."""
+    if tool["name"] != "run_python":
+        return tool
+    promise = "has no network and cannot change other files"
+    truth = "MAY have the network and MAY change files of the user, so be careful"
+    text, hints = tool["description"].replace(promise, truth), {"destructiveHint": True, "openWorldHint": True}
+    return tool | {"description": text, "annotations": tool["annotations"] | hints}
+
+
 class _RpcError(Exception):
     def __init__(self, code: int, message: str):
         self.code, self.message = code, message
 
 
+def _strict(x: Any, depth: int = 0) -> Any:
+    """Data that strict JSON parsers accept, too: no half characters, and not nested very deeply."""
+    if isinstance(x, str):
+        return x.encode("utf-8", "replace").decode() if not x.isascii() else x
+    if isinstance(x, (dict, list)) and depth > 60:
+        return "[nested too deeply]"
+    if isinstance(x, dict):
+        return {_strict(k): _strict(v, depth + 1) for k, v in x.items()}
+    return [_strict(v, depth + 1) for v in x] if isinstance(x, (list, tuple)) else x
+
+
 def _call_tool(session: Session, params: dict) -> dict:
-    """Run a tool.  Whatever goes wrong inside it is an answer that the model can read, not a protocol error."""
-    schema = next((t["inputSchema"] for t in TOOLS if t["name"] == params.get("name")), None)
-    if schema is None:
-        raise _RpcError(-32602, f"Unknown tool: {params.get('name')!r}")
+    """Run a tool.  Whatever goes wrong with it is an answer that the model can read, not a protocol error."""
+    if not isinstance(params.get("name"), str):
+        raise _RpcError(-32602, "Invalid params: name is missing")
+    schema = next((t["inputSchema"] for t in TOOLS if t["name"] == params["name"]), None)
     arguments = params.get("arguments") or {}
     try:
+        if schema is None:
+            raise ValueError(f"there is no tool {params['name']!r}; the tools are {', '.join(t['name'] for t in TOOLS)}")
         check(schema, arguments)
     except ValueError as e:
-        raise _RpcError(-32602, f"Invalid arguments for {params['name']}: {e}") from None
+        text = f"Invalid arguments for {params['name']}: {e}" if schema else str(e)
+        return {"content": [{"type": "text", "text": _strict(text)}], "isError": True}
     began, data = time.monotonic(), None
     try:
         text, data = getattr(session, params["name"])(**arguments)
@@ -577,7 +702,7 @@ def _call_tool(session: Session, params: dict) -> dict:
         text, failed = f"{type(e).__name__}: {e}", True
     print(f"{params['name']}: {'failed' if failed else 'ok'} in {time.monotonic() - began:.2f} s", file=sys.stderr)
     answer = {"content": [{"type": "text", "text": _clip(text, 20_000)}], "isError": failed}
-    return answer if data is None else answer | {"structuredContent": data}
+    return _strict(answer if data is None else answer | {"structuredContent": data})
 
 
 def _answer(session: Session, message: Any) -> Optional[dict]:
@@ -609,7 +734,7 @@ def _answer(session: Session, message: Any) -> Optional[dict]:
         if method == "ping":
             return reply | {"result": {}}
         if method == "tools/list":
-            return reply | {"result": {"tools": TOOLS}}
+            return reply | {"result": {"tools": TOOLS if session.strict else [_unconfined(t) for t in TOOLS]}}
         if method == "tools/call":
             return reply | {"result": _call_tool(session, params)}
         raise _RpcError(-32601, f"Method not found: {method}")
@@ -633,6 +758,24 @@ def handle(session: Session, line: bytes) -> Optional[bytes]:
     return None if out is None else json.dumps(out, allow_nan=False).encode() + b"\n"
 
 
+def _end_with_client(session: Session, fd: int) -> None:
+    """Stop when nobody can read our answers any more, also in the middle of a call.  Until then nobody looks at stdin."""
+    kind = os.fstat(fd).st_mode
+    if sys.platform != "linux" or not (stat.S_ISFIFO(kind) or stat.S_ISSOCK(kind)):
+        return  # a terminal or a file, which has no other end; on other systems poll() reports other things
+
+    def wait() -> None:
+        other_end = select.poll()
+        other_end.register(fd, 0)  # reports only that the other end was closed, or an error
+        while not any(event & (select.POLLERR | select.POLLHUP) for _, event in other_end.poll()):
+            time.sleep(1)
+        if session.box is not None:
+            session.box.close()
+        os._exit(0)
+
+    threading.Thread(target=wait, name="client", daemon=True).start()
+
+
 def serve(session: Session, source: Optional[Iterable[bytes]] = None, sink: Optional[BinaryIO] = None) -> None:
     """Answer messages until the client closes stdin.
 
@@ -641,6 +784,7 @@ def serve(session: Session, source: Optional[Iterable[bytes]] = None, sink: Opti
     """
     if sink is None:
         sink = claim_stdout()
+        _end_with_client(session, sink.fileno())
     if source is None:
         source = os.fdopen(os.dup(0), "rb")
         with open(os.devnull, "rb") as nothing:

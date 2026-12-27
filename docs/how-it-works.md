@@ -41,14 +41,16 @@ row *joins* the batch at its own entry layer. Neighbouring start positions are m
 extra positions costs less than launching another set of layer calls. `Plan.explain()` shows the outcome:
 
 ```
-168 interventions x 8 prompts, 12 layers, 14 positions
-  one full forward pass per intervention         225,792 layer-positions   100.0%
-  skip 1,040 of 1,344 that cannot matter           51,072 layer-positions    22.6%
-  start at the layer that is edited                26,656 layer-positions    11.8%
-  recompute only positions after the edit           9,712 layer-positions     4.3%
+168 interventions x 1 prompts, 12 layers, 14 positions
+  one full forward pass per intervention           28,224 layer-positions   100.0%
+  skip 112 of 168 that cannot matter                9,408 layer-positions    33.3%
+  start at the layer that is edited                 4,788 layer-positions    17.0%
+  recompute only positions after the edit           1,182 layer-positions     4.2%
+  -> 3 replays, 34 layer calls, 23.9x less work
 ```
 
-(The numbers depend on the prompts. This is the best kind of case: one token differs, late in the prompt.)
+This is the output of `examples/names.py`. The numbers depend on the prompts, and this is close to the best case:
+only one token differs, and it comes late.
 
 ### It checks itself
 
@@ -100,15 +102,37 @@ soon as edges are removed, because an edge's effect depends on what else is ther
 `CircuitSearch` keeps asking at the current circuit instead:
 
 1. Start with the whole model as the circuit.
-2. Take the gradient of the objective with respect to every edge, on a small batch, at the current circuit.
-   Scale it to unit size and add it to a running total. The scaling matters: gradients at large circuits are
-   much larger, and would otherwise drown what is learned later.
+2. Take the gradient of the objective with respect to every edge, on a small batch, at the current circuit, and
+   add it to a running total.
 3. Keep the edges with the largest totals. The allowed number of edges shrinks from step to step until it
    reaches the target.
-4. Near the end of each size, let the circuits that are visited vote. The edges present most often form the
-   **consensus circuit**. On GPT-2 this scored clearly better on validation prompts than the last circuit
-   visited.
-5. Continue to the next smaller size from there.
+4. Continue to the next smaller size from there.
+
+This loop is not new. [IterReLin](https://huggingface.co/WhyNotZJ/mib-circuits-reline), a submission to the
+MIB benchmark, describes the same one. Three details of conewise's version matter:
+
+- **Gradients are scaled to unit size** before they are added. Gradients at large circuits are much larger, and
+  would otherwise drown what is learned later.
+- **Old evidence gets a fixed share.** When the size changes, the total is scaled so that everything learned at
+  earlier sizes weighs a quarter of what the new size will add. Without this, a small circuit is mostly chosen
+  by what was true of a large one.
+- **The circuits visited near the end vote.** They still flicker around a common core. The edges that are present
+  most often form the *consensus circuit*.
+
+What each one is worth, on GPT-2 and the IOI task, as faithfulness under the `maximise` objective (higher is
+better):
+
+| | circuit size | gradient steps | without | with |
+| --- | --- | --- | --- | --- |
+| scaled gradients | 20% | 300 | 13.4 | 14.2 |
+| fixed share for old evidence | 2% | 250 | 9.6 | 10.8 |
+| consensus instead of the last circuit | 50% | 800 | 13.8 | 14.6 |
+
+These are single runs, measured on the same 128 validation prompts that were used to choose the settings, so
+take them as a guide and not as a benchmark.
+
+`m.circuit(pair, size=0.01)` runs the search on your own prompts. It holds out every fourth prompt, reports
+faithfulness on those, and returns the edges with their estimated effects.
 
 Two objectives are built in. `match` asks for the model's own logit difference on every prompt (what CMD
 rewards). `maximise` asks for the largest logit difference (what CPR rewards). Prefer `match` if you want to
