@@ -58,18 +58,19 @@ Compared with plain hooks, TransformerLens 4.5, nnsight 0.8 and pyvene 0.1.8, ea
 variants. How much is saved depends on where the clean and the corrupt prompt differ.
 [All numbers](benchmarks/sweeps/RESULTS.md)
 
-**Circuits.** CPR on the public test split of the MIB benchmark, higher is better. All were scored with the same code:
+**Circuits.** Small parts of a model that carry a behaviour, scored on the public test split of the MIB benchmark. The
+first score, CMD, says how far the circuits are from behaving like the whole model. Lower is better:
 
-| | GPT-2, IOI | Qwen2.5-0.5B, IOI | Qwen2.5-0.5B, multiple choice |
-| --- | ---: | ---: | ---: |
-| **conewise** | **8.84** | **4.50** | **7.55** |
-| [IterReLin](https://huggingface.co/WhyNotZJ/mib-circuits-reline), a pending submission | 8.76 | 4.42 | 7.51 |
-| [MAttr](https://huggingface.co/aryaman/mattr-mib-circuits), first on the leaderboard | 7.94 | 4.06 | 7.01 |
+<!-- CMD -->
+<!-- /CMD -->
 
-These are not leaderboard scores: the leaderboard uses a private split, and these circuits have not been submitted.
-On the benchmark's other score, CMD, which asks for an exact copy of the model's behaviour, conewise gets
-0.023 on GPT-2, and the best submission we scored gets 0.009 (lower is better).
-[All numbers](benchmarks/mib/README.md)
+The second, CPR, rewards circuits that do the task as strongly as possible. Higher is better:
+
+<!-- CPR -->
+<!-- /CPR -->
+
+All were scored with the same code. These are not leaderboard scores: the leaderboard uses a private split.
+[All numbers, and how they were made](benchmarks/mib/README.md)
 <!-- /RESULTS -->
 
 ## Install
