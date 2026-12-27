@@ -29,8 +29,8 @@ from conewise.bench import _load
 # Sizes go from 50% to 0.1% of all edges.
 MATCH = {
     ("gpt2", "ioi"): dict(prompts=400, rounds=[5, 10, 10, 10, 10, 8, 6, 5, 4]),
-    ("qwen2.5", "ioi"): dict(prompts=240, rounds=[3, 5, 6, 6, 6, 6, 5, 4, 3], shrink=0.75),
-    ("qwen2.5", "mcqa"): dict(prompts=240, rounds=[3, 5, 6, 6, 6, 6, 5, 4, 3], shrink=0.75),
+    ("qwen2.5", "ioi"): dict(prompts=320, rounds=[4, 8, 8, 8, 8, 6, 5, 4, 3], shrink=0.75),
+    ("qwen2.5", "mcqa"): dict(prompts=200, rounds=[3, 6, 6, 6, 6, 5, 4, 3, 3], shrink=0.7),
 }
 MAXIMISE = {
     ("gpt2", "ioi"): dict(steps=[400, 500, 300, 250, 250, 200, 200, 150, 150], batch_size=16),

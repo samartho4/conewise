@@ -87,6 +87,21 @@ def test_shrinking_reaches_the_size_exactly_and_keeps_strong_edges(problem):
         assert not set(gone.tolist()) & set(strong.tolist())
 
 
+def test_no_edge_is_switched_twice_in_a_round(problem):
+    s = search(problem, caution=0.0)
+    g = torch.Generator().manual_seed(5)
+    s.on = torch.rand(len(s.on), generator=g) < 0.7
+    b = s._batch(s._draw())
+    effects = 0.1 * torch.randn(len(b.index), len(s.on), generator=g)
+    size = int(s.on.sum()) - 60
+    moves = s._choose([_Measured(b, effects, s.on)], torch.randn(len(b.index), generator=g), size, swaps=40)
+    switched = torch.cat(moves)
+    assert len(moves) > 10 and len(switched) == len(set(switched.tolist()))
+    after = s.on.clone()
+    after[switched] = ~after[switched]
+    assert after.sum() <= size
+
+
 def test_the_check_uses_other_prompts_and_every_kind_equally(problem):
     s = search(problem)
     a = s._draw()

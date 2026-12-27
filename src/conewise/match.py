@@ -212,13 +212,14 @@ class MatchSearch:
             out.append(torch.empty(0, dtype=torch.long, device=dev))
 
         # Swaps: the few edges that are worth a look now will also be the ones worth a look a few swaps later.
+        # What was just removed is not offered again, so that no edge is switched twice in a round.
         estimate = torch.empty(len(on), device=dev)
         for e in torch.arange(len(on), device=dev).split(20_000):
             J = columns(e)
             estimate[e] = torch.where(on[e], gains(J, own[:, e], r, -1.0), gains(J, own[:, e], r, 1.0))
         look = [
             side[torch.topk(estimate[side], min(len(side), 8 * swaps + 256))[1]] if len(side) else side
-            for side in (on.nonzero()[:, 0], (~on).nonzero()[:, 0])
+            for side in (on.nonzero()[:, 0], (~self.on).nonzero()[:, 0])
         ]
         (J_on, own_on), (J_off, own_off) = ((columns(e), own[:, e]) for e in look)
         n_on, never = int(on.sum()), torch.tensor(-math.inf, device=dev)
