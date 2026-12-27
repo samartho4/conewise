@@ -115,8 +115,20 @@ On the way to a smaller size, every round also removes a fifth of the edges: tho
 choice among them used to cancel errors. Measurements from the last two rounds are used again, since a few swaps hardly
 change them. If prompts come in kinds, such as sentence templates, the average error of every kind is kept small as well.
 
-<!-- MATCH -->
-<!-- /MATCH -->
+This is what it finds in GPT-2 for the names task, scored on 512 prompts with names and objects that the search never saw. The error
+per prompt is the average distance to the model's logit difference, as a share of the average effect:
+
+| size | edges | faithfulness | error per prompt |
+| --- | ---: | ---: | ---: |
+| 50% | 16,245 | 1.001 | 0.9% |
+| 20% | 6,498 | 1.002 | 2.9% |
+| 10% | 3,249 | 0.997 | 4.0% |
+| 5% | 1,624 | 0.998 | 4.9% |
+| 2% | 649 | 0.999 | 6.6% |
+| 1% | 324 | 0.981 | 9.9% |
+| 0.5% | 162 | 0.953 | 13.9% |
+| 0.2% | 64 | 0.945 | 20.2% |
+| 0.1% | 32 | 0.747 | 36.0% |
 
 `m.circuit(pair, size=0.01)` runs this on your own prompts. It holds out every fourth prompt, reports faithfulness on
 those, and returns the edges with their estimated effects.
