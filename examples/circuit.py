@@ -1,4 +1,4 @@
-"""Which connections make GPT-2 choose between "is" and "are"?  Takes a minute or two on a laptop CPU."""
+"""Which connections make GPT-2 choose between "is" and "are"?  Takes a few minutes on a laptop CPU."""
 
 import conewise as cw
 
