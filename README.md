@@ -43,8 +43,33 @@ mover: parts of the circuit that [the paper on this task](https://arxiv.org/abs/
   with GPT-2 on Linux), and experiments that travel as a single file. No repository, editor or terminal needed.
 
 <!-- RESULTS -->
-> **Preview.** The full speed and circuit benchmarks are still running. Numbers will be added here when they
-> are final. See [what is measured](benchmarks/sweeps/README.md).
+## Results
+
+**Speed.** How many times faster than the fastest other library, for the same activation patching with the same
+answers. Two CPU cores, 8 prompts:
+
+| | GPT-2, one late change | Qwen2.5-0.5B, one late change | GPT-2, early changes |
+| --- | ---: | ---: | ---: |
+| residual stream, every layer and position | 13x | 16x | 3.8x |
+| MLP outputs, every layer and position | 13x | 16x | 2.9x |
+| attention heads | 4.2x | 4.2x | 1.8x |
+
+Compared with plain hooks, TransformerLens 4.5, nnsight 0.8 and pyvene 0.1.8, each in the fastest of several
+variants. How much is saved depends on where the clean and the corrupt prompt differ.
+[All numbers](benchmarks/sweeps/RESULTS.md)
+
+**Circuits.** CPR on the public test split of the MIB benchmark, higher is better. All were scored with the same code:
+
+| | GPT-2, IOI | Qwen2.5-0.5B, IOI | Qwen2.5-0.5B, multiple choice |
+| --- | ---: | ---: | ---: |
+| **conewise** | **8.84** | **4.50** | **7.55** |
+| [IterReLin](https://huggingface.co/WhyNotZJ/mib-circuits-reline), a pending submission | 8.76 | 4.42 | 7.51 |
+| [MAttr](https://huggingface.co/aryaman/mattr-mib-circuits), first on the leaderboard | 7.94 | 4.06 | 7.01 |
+
+These are not leaderboard scores: the leaderboard uses a private split, and these circuits have not been submitted.
+On the benchmark's other score, CMD, which asks for an exact copy of the model's behaviour, conewise gets
+0.023 on GPT-2, and the best submission we scored gets 0.009 (lower is better).
+[All numbers](benchmarks/mib/README.md)
 <!-- /RESULTS -->
 
 ## Install
@@ -88,6 +113,9 @@ experiments = [
 values, baseline, plan = m.sweep(base, experiments, pair.metric, pair.read)
 ```
 
+[examples/sae_features.py](examples/sae_features.py) does this with a sparse autoencoder. It removes each of 773 active
+features of GPT-2, one at a time, in 1.7 seconds on two CPU cores.
+
 **While generating**, keep interventions switched on for a block of code:
 
 ```python
@@ -107,9 +135,9 @@ print(circuit)
 circuit.edges()  # [{"source": "a9.h9", "target": "logits", "effect": ...}, ...]
 ```
 
-[examples/circuit.py](examples/circuit.py) does this for "is" and "are" in GPT-2. It finds 324 of the 32,491
-connections that give the same logit difference as the whole model on held-out prompts (faithfulness 1.01), in
-about five minutes on one CPU core. Supported are GPT-2, Llama, Mistral, Qwen2, Qwen3 and GPT-NeoX.
+[examples/circuit.py](examples/circuit.py) does this for "is" and "are" in GPT-2: 324 of the 32,491 connections keep
+93% of the logit difference on held-out prompts. The search takes about three minutes on two CPU cores. Supported are
+GPT-2, Llama, Mistral, Qwen2, Qwen3 and GPT-NeoX.
 
 The same search runs on the [Mechanistic Interpretability Benchmark](https://github.com/aaronmueller/MIB) and
 writes circuits in the benchmark's own file format:
@@ -151,7 +179,7 @@ See [Working with an agent](docs/agents.md), including what the sandbox does not
 
 ```bash
 pip install -e '.[dev]'
-pytest            # about 5 minutes on two cores; -m "not slow" skips tests that need the Hugging Face Hub
+pytest            # about 7 minutes on two cores; -m "not slow" skips tests that need the Hugging Face Hub
 ruff check . && ruff format --check .
 ```
 
