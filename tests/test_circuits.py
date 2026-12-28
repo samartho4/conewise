@@ -131,6 +131,29 @@ def test_the_faithfulness_of_a_circuit_can_be_checked_by_hand(pair):
     assert float((mine - empty) / (full - empty)) == pytest.approx(c.faithfulness, abs=0.02)
 
 
+def test_the_search_hears_about_the_kinds_of_prompts(pair, monkeypatch):
+    m, p = pair
+    answer, foil = p.metric.tokens.T
+    kinds = ["is" if i % 4 else "are" for i in range(32)]
+    q = m.pair(p.clean, p.corrupt, answer, foil, kind=kinds)
+    assert q.kind.tolist() == [0 if k == "are" else 1 for k in kinds]  # numbered in the order in which they come
+    seen = []
+    start = cw.MatchSearch.__init__
+
+    def spy(self, kernel, train, *args, **kwargs):
+        start(self, kernel, train, *args, **kwargs)
+        seen.append((self.n_kinds, train))
+
+    monkeypatch.setattr(cw.MatchSearch, "__init__", spy)
+    m.circuit(p, 0.1, steps=1), m.circuit(q, 0.1, steps=1)
+    assert [n for n, _ in seen] == [1, 2]
+    train = seen[1][1]
+    where = [(p.clean == row).all(1).nonzero().item() for row in train.clean]
+    assert train.kind.tolist() == q.kind[where].tolist()  # still the right ones after the shuffle
+    with pytest.raises(ValueError, match="32 prompts, but the kind of 3"):
+        m.pair(p.clean, p.corrupt, answer, foil, kind=[1, 2, 3])
+
+
 def test_the_search_can_run_on_other_devices_than_the_model(pair):
     m, p = pair
     here = m.circuit(p, 0.1, steps=2)

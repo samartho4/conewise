@@ -29,7 +29,7 @@ class Pair:
     """Prompts, their counterfactuals, and the metric that tells them apart.
 
     ``clean`` and ``corrupt`` are right-padded token ids of equal shape.  ``read`` is the position whose
-    next-token logits the metric looks at.
+    next-token logits the metric looks at.  ``kind`` numbers the kinds of prompts, if there are several.
     """
 
     clean: Tensor
@@ -37,6 +37,7 @@ class Pair:
     read: Tensor
     metric: Metric
     mask: Optional[Tensor] = None
+    kind: Optional[Tensor] = None
 
     def __len__(self) -> int:
         return self.clean.shape[0]
@@ -95,8 +96,12 @@ class Model:
         return torch.tensor([self.tokenizer(t, add_special_tokens=False)["input_ids"][0] for t in texts])
 
     def pair(self, clean: Union[Text, Tensor], corrupt: Union[Text, Tensor], answer=None, foil=None, *,
-             metric: Optional[Metric] = None, bos: Optional[bool] = None) -> Pair:  # fmt: skip
-        """Build matched prompts.  ``answer`` and ``foil`` are strings or token ids; or pass a ``metric``."""
+             metric: Optional[Metric] = None, bos: Optional[bool] = None, kind: Optional[Sequence] = None) -> Pair:  # fmt: skip
+        """Build matched prompts.  ``answer`` and ``foil`` are strings or token ids; or pass a ``metric``.
+
+        ``kind`` is optional and says for every prompt what kind it is, for example which sentence it comes from.
+        A circuit search then looks for a circuit that is right for every kind, and not only on average.
+        """
         if isinstance(clean, Tensor):
             a, b = clean.to(self.device), corrupt.to(self.device)
             la = lb = torch.full((a.shape[0],), a.shape[1])
@@ -120,7 +125,12 @@ class Model:
         mask = None
         if int(la.min()) != int(la.max()):
             mask = (torch.arange(a.shape[1])[None] < la[:, None]).long().to(self.device)
-        return Pair(a, b, (la - 1).to(self.device), metric, mask)
+        if kind is not None:
+            if len(kind) != len(a):
+                raise ValueError(f"{len(a)} prompts, but the kind of {len(kind)}")
+            names, number = kind.tolist() if isinstance(kind, Tensor) else kind, {}
+            kind = torch.tensor([number.setdefault(k, len(number)) for k in names])
+        return Pair(a, b, (la - 1).to(self.device), metric, mask, kind)
 
     def _token_labels(self, ids: Tensor) -> Optional[list]:
         """The token at each position, or ``None`` where prompts disagree."""
@@ -414,7 +424,8 @@ class Model:
         if self._kernel is None or self._kernel_places != places:
             self._kernel = None  # frees the memory of the old copy first
             self._kernel, self._kernel_places = EdgeKernel.from_hf(self.hf, fast_dtype(places[0]), places), places
-        return self._kernel, PairBatch(pair.clean.cpu(), pair.corrupt.cpu(), pair.read.cpu(), pair.metric.tokens.cpu())
+        prompts = (pair.clean, pair.corrupt, pair.read, pair.metric.tokens, pair.kind)
+        return self._kernel, PairBatch(*(None if t is None else t.cpu() for t in prompts))
 
     def _sign(self, circuit: "Circuit", pair: Pair) -> "Circuit":
         """Note which model and which prompts a circuit is about, for its page on the Hub."""

@@ -94,6 +94,9 @@ circuit.edges()  # [{"source": "a9.h9", "target": "logits", "effect": ...}, ...]
 
 `circuit.faithfulness` is the share of the behaviour that is left, measured on prompts that the search did not see.
 
+If your prompts come from several sentences, say which: `m.pair(..., kind=sentences)` with one entry per prompt. Then the search looks
+for a circuit that is right for every sentence, and not only on average.
+
 [examples/circuit.py](../examples/circuit.py) does this for "is" and "are" in GPT-2: 324 of the 32,491 connections keep 96% to 101%
 of the logit difference on held-out prompts. The result depends a little on how the processor rounds. With Llama 3.1 8B, the same
 script takes four minutes on one NVIDIA L4 with 24 GB, and 1% of the 1.6 million connections keep 99%. The model itself can stay in
@@ -131,7 +134,7 @@ read it too.
 ### The benchmark
 
 The same search runs on the [Mechanistic Interpretability Benchmark](https://github.com/aaronmueller/MIB) and writes circuits in the
-format of its leaderboard. [Beat a circuit](../examples/challenge.ipynb) goes through it step by step.
+format of its leaderboard.
 
 ```bash
 conewise bench search --model gpt2 --task ioi --objective match --out circuits/ioi_gpt2

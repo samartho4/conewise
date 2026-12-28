@@ -21,7 +21,7 @@ change can reach. The answers are those of full runs, up to rounding.
 
 - **Patch every layer and word of Llama 3.1 8B in 1.3 seconds**, where other libraries need 18.
 - **Find circuits:** the few connections that do a job without the rest of the model. On a public benchmark, they beat the best
-  other entries in 23 of 24 comparisons.
+  other public entry in 23 of 24 comparisons.
 - **Use your own model.** It works on unmodified Hugging Face models, among them Llama, Qwen, Mistral, Gemma, Phi and OLMo.
   [106 types](docs/compatibility.md) gave exact results.
 
@@ -31,7 +31,6 @@ change can reach. The answers are those of full runs, up to rounding.
 | --- | --- | --- | --- |
 | **[First steps](examples/tour.ipynb)** | The heads of GPT-2 that keep track of a name, and a circuit that chooses between "is" and "are" | 4 minutes, no GPU | [![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/samartho4/conewise/blob/main/examples/tour.ipynb) [![Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://kaggle.com/kernels/welcome?src=https://github.com/samartho4/conewise/blob/main/examples/tour.ipynb) |
 | **[Where is Paris?](examples/capitals.ipynb)** | Where Qwen3 keeps the capital of France, and whether the same circuit works when you ask in other words | 3 minutes, a free GPU | [![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/samartho4/conewise/blob/main/examples/capitals.ipynb) [![Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://kaggle.com/kernels/welcome?src=https://github.com/samartho4/conewise/blob/main/examples/capitals.ipynb) |
-| **[Beat a circuit](examples/challenge.ipynb)** | Score the best public circuits on a benchmark, search for a better one, and send it to the leaderboard | 10 minutes, a free GPU | [![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/samartho4/conewise/blob/main/examples/challenge.ipynb) [![Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://kaggle.com/kernels/welcome?src=https://github.com/samartho4/conewise/blob/main/examples/challenge.ipynb) |
 
 ## Or on your machine
 
@@ -74,7 +73,7 @@ Grid(z: 12 layer x 12 head, 1 prompts)
 
 [The paper on this task](https://arxiv.org/abs/2211.00593) found these heads by hand.
 
-It needs Python 3.10, PyTorch 2.4 and transformers 5, or newer. Nothing else.
+It needs Python 3.10, PyTorch 2.4 and transformers 5, or newer.
 
 ## What you can do
 
