@@ -139,9 +139,9 @@ print(circuit)
 circuit.edges()  # [{"source": "a9.h9", "target": "logits", "effect": ...}, ...]
 ```
 
-[examples/circuit.py](examples/circuit.py) does this for "is" and "are" in GPT-2: 324 of the 32,491 connections give
-the logit difference of the whole model, to within 2%, on held-out prompts. The search takes about a minute on two CPU cores. Supported are
-GPT-2, Llama, Mistral, Qwen2, Qwen3, Gemma 2 and GPT-NeoX.
+[examples/circuit.py](examples/circuit.py) does this for "is" and "are" in GPT-2: 324 of the 32,491 connections keep
+96% to 101% of the logit difference on held-out prompts. The result depends a little on how the processor rounds. The search
+takes about a minute on two CPU cores. Supported are GPT-2, Llama, Mistral, Qwen2, Qwen3, Gemma 2 and GPT-NeoX.
 
 The same search runs on the [Mechanistic Interpretability Benchmark](https://github.com/aaronmueller/MIB) and
 writes circuits in the benchmark's own file format:
