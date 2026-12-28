@@ -130,5 +130,6 @@ The core tests of conewise pass with the oldest set (Python 3.10, torch 2.4.0, t
 1.26.0) and with torch 2.6.0 and transformers 5.27.1. Older versions of transformers support fewer types: with
 5.0, for example, `falcon` and `gptj` are refused.
 
-Everything here ran on a CPU in float32. GPUs, quantised models and models that are spread over several
-devices were not tried.
+Everything here ran on a CPU in float32. The [circuit searches](how-it-works.md#7-large-models-on-a-gpu) also ran on
+GPUs in float16, with a model on one device or spread over two. For all other functions, GPUs were not tried, and
+quantised models were not tried at all.

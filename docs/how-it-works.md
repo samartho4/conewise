@@ -184,6 +184,24 @@ products, which are a 9 by 9 matrix per layer and token for Gemma 2 2B. From tho
 weighted sum, with weights that differ from token to token. On small Gemma 2 models with random weights, the result agrees
 with the benchmark's own code to about 0.0000001.
 
+## 7. Large models on a GPU
+
+Every destination reads its own mix of what all components below it wrote, so the kernel keeps the output difference of
+every component for every token. In Llama 3.1 8B, these are 1,057 vectors with 4,096 numbers per token, and as many
+gradients. On a GPU, the kernel runs in half precision and trades some computing for memory:
+
+- **Layers read in groups.** Going through all those outputs takes long, however few destinations read them. So four layers
+  read at once, and the kernel adds what they get from each other afterwards. Their gradients go back the same way.
+- **Inputs are computed again** in the reverse pass instead of being kept. That leaves room for more tokens in one pass,
+  so one trip through the weights serves more of them.
+- **float16 has a small range.** Its largest number is 65,504. In Llama, gradients grow by a factor of 1,000 to 100,000 on
+  their way down to the first layers. A single overflow ruins the running total of a search, and our first long run ended
+  that way. Now the reverse pass rescales before every layer and keeps track of the factors.
+- **Two GPUs can share the layers** of a model that is too large for one: `device=["cuda:0", "cuda:1"]`.
+
+With Llama 3.1 8B, the effect of all 1.6 million edges on 16 prompts of the names task takes 0.7 seconds on one NVIDIA L4
+with 24 GB. That is one step of a search.
+
 ## What this does not do
 
 - It does not speed up a single forward pass. Serving systems such as vLLM do that; conewise removes

@@ -182,10 +182,12 @@ See [Working with an agent](docs/agents.md), including what the sandbox does not
 - How much it saves depends on your prompts. It helps most when clean and corrupt prompts differ late, and
   least when they differ from the first token on.
 - Layers must run one after another. Encoder-decoder models are not supported.
-- Everything so far was developed and tested on CPUs. The code is device-agnostic, but GPU performance has not
-  been measured or tuned.
-- Real weights were tested with GPT-2 and Qwen2.5-0.5B. The other model types were tested with small random
-  models. Before its first answer about a model, conewise compares itself with full passes on that model.
+- Circuit searches also run on GPUs: Gemma 2 2B on one with 16 GB, Llama 3.1 8B on one with 24 GB or on two with
+  16 GB. Everything else was developed and tested on CPUs. That code is device-agnostic, but its speed on GPUs has
+  not been measured or tuned.
+- Real weights were tested with GPT-2 and Qwen2.5-0.5B, and the circuit searches also with Gemma 2 2B and Llama 3.1 8B.
+  The other model types were tested with small random models. Before its first answer about a model, conewise compares
+  itself with full passes on that model.
 - Circuits found with `objective="maximise"` do a task more strongly than the model does. That is what one of the
   benchmark's scores asks for, but it does not explain the model. The default, `"match"`, does not do that.
 
