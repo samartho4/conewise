@@ -30,8 +30,10 @@ from __future__ import annotations
 
 import copy
 import math
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
 from functools import cached_property
+from threading import Condition
 from typing import Callable, NamedTuple, Optional, Sequence, Union
 
 import torch
@@ -328,6 +330,9 @@ class EdgeKernel:
         self.cache_bytes = 24 * 2**20  # a micro-batch keeps its activation matrix below this size on CPU
         self.gpu_share = 0.85  # and plans with this share of the free memory on a GPU
         self.copy_weights = self.device.type != "cuda"  # compiled circuits keep the weights they use; too much for a GPU
+        self.joint = self.device.type == "cuda" and attn[0].post is None  # see _inputs; it changes the order of the sums
+        self.passes = len(self.places) if self.device.type == "cuda" else 1  # that :meth:`each` runs at the same time
+        self._workers: Optional[ThreadPoolExecutor] = None
 
     # ---- construction --------------------------------------------------------------------------
     @classmethod
@@ -602,11 +607,14 @@ class EdgeKernel:
         return self.lo == torch.float16 and not blk.centered
 
     def _block_in(self, blk: _Block, bb: _BlockBase, delta: Tensor):
-        """Input difference ``[R, NW, d]`` -> (inverse norm, mean, output of norm + linear)."""
+        """Input difference ``[R, NW, d]`` -> (inverse norm, mean, output of norm + linear).
+
+        In half precision, ``delta`` holds the input itself afterwards, which is what the reverse pass needs.
+        """
         d, (R, NW), mu = self.d_model, delta.shape[:2], None
-        if self._half(blk):  # sum of delta * (delta + 2 x), scaled down so that float16 cannot overflow
-            small = delta * 2.0**-4
-            sq = small.add((bb.x * 2.0**-3).to(self.lo)).mul_(small).sum(-1, dtype=self.dtype).mul_(2.0**8)
+        p = torch.bmm(delta, blk.W_in).to(self.dtype)
+        if self._half(blk):  # add first, then square: the other way round, one huge activation drowns all others
+            sq = torch.linalg.vector_norm(delta.add_(bb.x.to(self.lo)), dim=-1).to(self.dtype).square_()
         else:
             sq, two_x = torch.empty(R, NW, dtype=self.dtype, device=delta.device), bb.x + bb.x
             mu = torch.empty_like(sq) if blk.centered else None
@@ -615,11 +623,10 @@ class EdgeKernel:
                 if mu is not None:
                     torch.mean(f, -1, out=mu[r])
                 torch.sum(f.mul_(f + two_x), -1, out=sq[r])
-        sq += bb.sq
+            sq += bb.sq
         if mu is not None:
             mu += bb.mu
         s = self._norm_stats(blk, sq, mu if mu is not None else 0.0, d)[..., None]
-        p = torch.bmm(delta, blk.W_in).to(self.dtype)
         y = p.mul_(s).add_(bb.y).add_((bb.y - blk.b_in).mul_(s / bb.s - 1))
         return s, mu, y
 
@@ -643,6 +650,22 @@ class EdgeKernel:
         ends = [self.layout.upstream_of_attn(l) for l in range(1, len(self.part)) if self.part[l] != self.part[l - 1]]
         return [*ends, self.layout.n_src]
 
+    def _inputs(self, mix: Mixer, M: Tensor, l: int):
+        """Input differences of the heads of a layer and, when their outputs are known, of its MLP.
+
+        Going through the outputs of all components below takes long, however few destinations read them.  With
+        ``joint``, the MLP reads together with the heads, and only what the heads of its own layer add comes later.
+        """
+        lay, heads, mlp = self.layout, self.layout.attn_dst(l), self.layout.mlp_dst(l)
+        own, up = lay.attn_src(l), lay.upstream_of_attn(l)
+        if self.joint:
+            both = mix.read(M[:up, heads.start : mlp.stop].t())
+            yield both[:-1]
+            yield both[-1:] if lay.parallel else mix.read(M[own, mlp].t(), own.start).add_(both[-1:])
+        else:
+            yield mix.read(M[:up, heads].t())
+            yield mix.read(M[: lay.upstream_of_mlp(l), mlp].t())
+
     def _forward(self, M: list[Tensor], base: Base, tape: list):
         lay, N, W = self.layout, base.N, base.W
         mixer = self._mixer(base, self._rows(), [(l, lay.attn_src(l)) for l in range(lay.n_layers)])
@@ -650,9 +673,8 @@ class EdgeKernel:
         for l in range(lay.n_layers):
             p = self.part[l]
             mix = mixer.at(p, lay.upstream_of_attn(l))
-            for kind in ("attn", "mlp"):
-                blk, bb, up, dst, src = self._block(l, kind, base)
-                delta = mix.read(M[p][:up, dst].t())
+            for kind, delta in zip(("attn", "mlp"), self._inputs(mix, M[p], l)):
+                blk, bb, _, _, src = self._block(l, kind, base)
                 s, mu, y = self._block_in(blk, bb, delta)
                 with torch.enable_grad():
                     y.requires_grad_(True)
@@ -703,7 +725,7 @@ class EdgeKernel:
 
         ``grad``: for :meth:`value_and_grad`, which needs more memory.
         """
-        order, w, room = batch.order(), batch.window, self._room(grad)
+        order, w, room = batch.order(), batch.window, self._room(grad) / self.passes
         least = 1 if self.device.type == "cuda" else 4
         out, i = [], 0
         while i < len(order):
@@ -716,16 +738,61 @@ class EdgeKernel:
             i += n
         return out
 
+    def each(self, run: Callable, batch: PairBatch, parts: Sequence[Tensor], grad: bool = False) -> list:
+        """``[run(i, batch.take(i)) for i in parts]``, with several parts on the way at once if that saves time.
+
+        A model that is split over two GPUs keeps only one of them busy; a second pass fills the gaps of the first.
+        Every worker has streams of its own, so that it waits for nothing but its own work, and starts a part only
+        when there is memory for it.  ``grad``: whether ``run`` needs the memory of :meth:`value_and_grad`.
+        """
+
+        def one(i: Tensor):
+            return run(i, batch.take(i).to(self.device))
+
+        if self.passes < 2 or len(parts) < 2:
+            return [one(i) for i in parts]
+        gpus = [p for p in self.places if p.type == "cuda"]
+        if self._workers is None:
+            self._workers = ThreadPoolExecutor(self.passes, initializer=_own_streams, initargs=(gpus,))
+        for p in gpus:
+            torch.cuda.synchronize(p)  # what was started here has to be done before other streams use it
+        room, busy, gate = self._room(grad), [0.0], Condition()
+
+        def work(i: Tensor):
+            tokens = float(len(i) * int(batch.window[i].max()))
+            with gate:
+                gate.wait_for(lambda: busy[0] == 0 or busy[0] + tokens <= room)
+                busy[0] += tokens
+            try:
+                out = one(i)
+                for p in gpus:
+                    torch.cuda.current_stream(p).synchronize()
+                return out
+            finally:
+                with gate:
+                    busy[0] -= tokens
+                    gate.notify_all()
+
+        jobs = [self._workers.submit(work, i) for i in parts]
+        try:
+            return [j.result() for j in jobs]
+        finally:  # after an error: nothing keeps running in the background
+            for j in jobs:
+                j.cancel()
+            wait(jobs)
+
     def scores(self, masks: Sequence[Tensor], batch: PairBatch, batch_size: Optional[int] = None) -> Tensor:
         """Logit difference (correct - incorrect) per circuit and example, ``[n_masks, N]``."""
         out = torch.empty(len(masks), len(batch), dtype=self.dtype)
         masks = [m if isinstance(m, CompiledCircuit) else self.compile(m) for m in masks]
-        for idx in self.micro_batches(batch, batch_size):
-            b = batch.take(idx).to(self.device)
+
+        def run(i: Tensor, b: PairBatch) -> None:
             base = self.prepare(b)
             for j, m in enumerate(masks):
                 z = self.answer_logits(m, b, base)
-                out[j, idx] = (z[:, 0] - z[:, 1]).cpu()
+                out[j, i] = (z[:, 0] - z[:, 1]).cpu()
+
+        self.each(run, batch, self.micro_batches(batch, batch_size))
         return out
 
     def score(self, mask: Tensor, batch: PairBatch, batch_size: Optional[int] = None) -> Tensor:
@@ -771,15 +838,17 @@ class EdgeKernel:
         NW = base.N * base.W
         G = torch.zeros((base.N,) * per_prompt + (lay.n_src, lay.n_dst), dtype=self.dtype, device=self.device)
         with torch.no_grad():
-            unit = 1.0
-            if self.lo == torch.float16:  # small gradients would vanish: scale the largest one to about 1
+            unit, small_range = 1.0, self.lo == torch.float16
+            if small_range:  # small gradients would vanish and large ones overflow: the largest is kept around 1
                 unit = 2.0 ** round(math.log2(max(float(gf.abs().max()), 1e-30)))
             mixer.start_reverse()
             mix = mixer.back(self.part[-1])
-            G[..., -1:] = mix.read_back(M[-1][:, -1:].t(), (gf / unit).to(self.lo), per_prompt)
+            G[..., -1:] = mix.read_back(M[-1][:, -1:].t(), (gf / unit).to(self.lo), per_prompt) * unit
             for l in range(lay.n_layers - 1, -1, -1):
                 p = self.part[l]
                 mix = mixer.back(p)
+                if small_range:
+                    unit *= mix.rescale(slice(lay.attn_src(l).start, lay.mlp_src(l).stop))
                 for kind in ("mlp", "attn"):
                     blk, bb, up, dst, src = self._block(l, kind, base)
                     delta, s, mu, y, o = tape.pop()
@@ -788,22 +857,46 @@ class EdgeKernel:
                     c = (gy * (y - blk.b_in)).sum(-1, keepdim=True).mul_(s * s).div_(-d)  # [R, NW, 1]
                     gd = torch.bmm((gy * s).to(self.lo), blk.W_in.transpose(1, 2))  # [R, NW, d]
                     if self._half(blk):
-                        gd.addcmul_(delta + bb.x.to(self.lo), c.to(self.lo))
+                        gd.addcmul_(delta, c.to(self.lo))
                     else:
                         for r in self._row_chunks(gd.shape[0], NW):
                             x = delta[r].to(self.dtype, copy=True).add_(bb.x)
                             if mu is not None:
                                 x -= mu[r][..., None]
                             gd[r] = x.mul_(c[r]).add_(gd[r])
-                    G[..., :up, dst] = mix.read_back(M[p][:up, dst].t(), gd, per_prompt)
-            if unit != 1:
-                G *= unit
+                    if self.joint and kind == "mlp":  # what it read from below goes back together with the heads' part
+                        late, own = gd, lay.attn_src(l)
+                        if not lay.parallel:
+                            G[..., own, dst] = mix.read_back(M[p][own, dst].t(), gd, per_prompt, own.start) * unit
+                        continue
+                    if self.joint:
+                        dst, gd = slice(dst.start, dst.stop + 1), torch.cat((gd, late))
+                    G[..., :up, dst] = mix.read_back(M[p][:up, dst].t(), gd, per_prompt) * unit
         return value.detach(), G, logits.detach()
+
+
+def _own_streams(gpus: Sequence[torch.device]) -> None:
+    for p in gpus:
+        torch.cuda.set_stream(torch.cuda.Stream(p))
 
 
 def _heads(blk: _Block, rows: Tensor, units: Tensor) -> _Block:
     """An attention block with some of its heads."""
     return replace(blk, W_in=blk.W_in[rows], b_in=blk.b_in[rows], W_out=blk.W_out[units])
+
+
+class _Step(NamedTuple):
+    """One block of a compiled circuit."""
+
+    layer: int
+    kind: str
+    block: _Block
+    rows: Optional[Tensor]  # the q, k and v inputs of the heads in use, and those heads; None: all of them
+    units: Optional[Tensor]
+    out: slice  # where its outputs go
+    weights: Tensor  # [R, sources]: what it reads
+    first: int = 0  # the first source that ``weights`` is about
+    guest: bool = False  # the last row of ``weights`` belongs to the MLP of the same layer
 
 
 class CompiledCircuit:
@@ -846,7 +939,13 @@ class CompiledCircuit:
                 up = self.sources[:first]
                 cols = M[up][:, dst] if rows is None else M[up][:, dst.start + rows.to(M.device)]
                 out = slice(first, first + (len(blk.W_out) if units is None else len(units)))
-                self.steps.append((l, kind, blk, rows, units, out, cols.t().contiguous().to(place)))
+                step = _Step(l, kind, blk, rows, units, out, cols.t().contiguous().to(place))
+                if kernel.joint and self.steps and self.steps[-1].layer == l:  # see EdgeKernel._inputs
+                    heads = self.steps.pop()
+                    n = heads.out.start
+                    self.steps.append(heads._replace(weights=torch.cat((heads.weights, step.weights[:, :n])), guest=True))
+                    step = step._replace(weights=step.weights[:, n:].contiguous(), first=n)
+                self.steps.append(step)
         self.readout = M[self.sources][:, -1:].t().contiguous().to(kernel.places[-1])
         self.rows = [int((self.sources < n).sum()) for n in kernel._rows()]
 
@@ -856,10 +955,11 @@ class CompiledCircuit:
         k = self.kernel
         if not len(self.sources):
             return base.final
-        mixer = k._mixer(base, self.rows, [(l, out) for l, kind, _, _, _, out, _ in self.steps if kind == "attn"])
+        mixer = k._mixer(base, self.rows, [(s.layer, s.out) for s in self.steps if s.kind == "attn"])
         if self.has_input:
             mixer.embed(base.d0)
-        for l, kind, blk, rows, units, out, cols in self.steps:
+        late = None
+        for l, kind, blk, rows, units, out, weights, start, guest in self.steps:
             bb = (base.attn if kind == "attn" else base.mlp)[l]
             prefix = base.prefix[l]
             if rows is not None:
@@ -868,7 +968,12 @@ class CompiledCircuit:
                 prefix = None if prefix is None else tuple(t[units] for t in prefix)
             p = k.part[l]
             mix = mixer.at(p, out.start)
-            _, _, y = k._block_in(blk, bb, mix.read(cols))
+            delta = mix.read(weights, start) if start else mix.read(weights)
+            if guest:
+                delta, late = delta[:-1], delta[-1:]
+            elif late is not None:
+                delta, late = delta.add_(late), None
+            _, _, y = k._block_in(blk, bb, delta)
             o = k._attend(blk, y, base.N, base.W, base.rope[p], prefix, base.attn_mask[p]) if kind == "attn" else blk.core(y)
             o0 = bb.o if bb.o is not None else blk.core(bb.y)
             mix.write(out, o - o0, blk, bb)

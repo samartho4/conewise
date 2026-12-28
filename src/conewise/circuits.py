@@ -117,7 +117,7 @@ class CircuitSearch:
         g = torch.Generator().manual_seed(self.cfg.seed)
         pick = torch.randperm(len(valid), generator=g)[: self.cfg.valid_prompts]
         self.valid = valid.take(pick)
-        self._vb = [self.valid.take(i).to(kernel.device) for i in kernel.micro_batches(self.valid)]
+        self._parts = kernel.micro_batches(self.valid)
         self.v_model, self.v_empty = self._valid_ld([kernel.full_mask(), kernel.empty_mask()])
         self._order = self._batch_order(g)
         self.checkpoint = Path(checkpoint) if checkpoint else None
@@ -145,23 +145,24 @@ class CircuitSearch:
     def _gradient(self, b: PairBatch) -> tuple[float, Tensor]:
         """Mean logit difference of the circuit on a batch, and its gradient; in parts if the GPU is too small for all."""
         parts = [torch.arange(len(b))] if self.k.device.type != "cuda" else self.k.micro_batches(b, grad=True)
-        value, total, mask = 0.0, None, self.state.mask.to(self.k.dtype)
-        for i in parts:
-            v, g, _ = self.k.value_and_grad(mask, b.take(i).to(self.k.device))
-            if len(parts) > 1:
-                v, g = v * len(i) / len(b), g.mul_(len(i) / len(b))
-            value, total = value + float(v), g if total is None else total.add_(g)
-        return value, total
+        mask = self.state.mask.to(self.k.dtype)
+        found = self.k.each(lambda _, p: self.k.value_and_grad(mask, p)[:2], b, parts, grad=True)
+        if len(parts) == 1:
+            return float(found[0][0]), found[0][1]
+        shares = [len(i) / len(b) for i in parts]
+        value = sum(share * float(v) for share, (v, _) in zip(shares, found))
+        return value, torch.stack([g.mul_(share) for share, (_, g) in zip(shares, found)]).sum(0)
 
     def _valid_ld(self, masks: Sequence[Tensor]) -> list[Tensor]:
         """Logit differences of several circuits on the validation prompts."""
-        compiled, out = [self.k.compile(m) for m in masks], [[] for _ in masks]
-        for b in self._vb:
+        compiled = [self.k.compile(m) for m in masks]
+
+        def run(_, b: PairBatch) -> Tensor:
             base = self.k.prepare(b)  # not kept: for hundreds of prompts it takes gigabytes
-            for c, found in zip(compiled, out):
-                z = self.k.answer_logits(c, b, base)
-                found.append(z[:, 0] - z[:, 1])
-        return [torch.cat(found) for found in out]
+            z = torch.stack([self.k.answer_logits(c, b, base) for c in compiled])
+            return z[..., 0] - z[..., 1]
+
+        return list(torch.cat(self.k.each(run, self.valid, self._parts), 1))
 
     def evaluate(self, mask: Tensor, size: float) -> Candidate:
         """Score a circuit on the validation prompts."""
@@ -197,10 +198,19 @@ class CircuitSearch:
                 if st.step == 0:  # a weak preference for the circuit given; one or two gradients can overrule it
                     st.mask = self.start[size].to(self.k.device)
                     st.total, st.weight = 1.25 * (2.0 * st.mask - 1) * self.real, 0.0
+            broken = 0
             while st.step < steps:
                 t = st.step + 1
                 value, g = self._gradient(self._next_batch())
-                st.total.add_(g, alpha=(t / steps) / max(float(g[self.real].abs().mean()), 1e-30))
+                typical = float(g[self.real].abs().mean())
+                if not math.isfinite(typical):  # out of the range of float16: one such batch would spoil the running total
+                    broken += 1
+                    self.progress(f"size {size:<6} step {t}/{steps}  left out a batch whose gradient is not finite")
+                    if broken == 20:
+                        raise FloatingPointError("20 gradients in a row are not finite")
+                    continue
+                broken = 0
+                st.total.add_(g, alpha=(t / steps) / max(typical, 1e-30))
                 st.weight += t / steps
                 n = max(target, int(start * (target / max(start, 1)) ** min(1.0, t / max(1, cfg.shrink * steps))))
                 st.mask = top_edges(st.total, n, self.real)

@@ -147,15 +147,22 @@ class MatchSearch:
         return (r**2).mean(-1) + self.cfg.kind_weight * ((r @ self._averages(kind).t()) ** 2).mean(-1)
 
     def _measure(self, b: _Batch) -> tuple[Tensor, Tensor]:
-        """Error of every prompt and effect of every edge on it, at the current circuit."""
-        J = torch.empty(len(b.target), len(self.real), dtype=self.k.lo, device=self.device)
-        r, m = torch.empty(len(b.target)), self.mask(self.on).to(self.k.dtype)
-        for i in self.k.micro_batches(b.prompts, 16 if self.device.type == "cpu" else None, grad=True):
-            _, g, z = self.k.value_and_grad(
-                m, b.prompts.take(i).to(self.device), objective=lambda z: (z[:, 0] - z[:, 1]).sum(), per_prompt=True
-            )
-            J[i.to(self.device)] = (g.flatten(1)[:, self.real] / self.scale).to(J.dtype)
+        """Error of every prompt and effect of every edge on it, at the current circuit.
+
+        The effects are returned in main memory: on a GPU, those of a few rounds would leave little room for the passes.
+        """
+        J, r = torch.empty(len(b.target), len(self.real), dtype=self.k.lo), torch.empty(len(b.target))
+        m = self.mask(self.on).to(self.k.dtype)
+
+        def run(i: Tensor, part: PairBatch) -> None:
+            _, g, z = self.k.value_and_grad(m, part, objective=lambda z: (z[:, 0] - z[:, 1]).sum(), per_prompt=True)
+            if not math.isfinite(float(g.sum())):
+                raise FloatingPointError("the effects of the edges are not finite")
+            J[i] = (g.flatten(1)[:, self.real] / self.scale).to(J.dtype).cpu()
             r[i] = ((z[:, 0] - z[:, 1]).cpu() - b.target[i]) / self.scale
+
+        parts = self.k.micro_batches(b.prompts, 16 if self.device.type == "cpu" else None, grad=True)
+        self.k.each(run, b.prompts, parts, grad=True)
         return r, J
 
     # ---- choice --------------------------------------------------------------------------------
@@ -253,7 +260,9 @@ class MatchSearch:
         rs = [r, *(self._errors([self.on], m.batch)[0] for m in near)]
         rounds = [_Measured(b, J, self.on.clone()), *near]
         self._recent = [*near, rounds[0]] if self.cfg.memory > 1 else []
-        moves = self._choose(rounds, torch.cat(rs), size, max(4, int(self.share * size)))
+        there = [m._replace(effects=m.effects.to(self.device)) for m in rounds]
+        moves = self._choose(there, torch.cat(rs), size, max(4, int(self.share * size)))
+        del there
         n, check, tries = len(moves) - 1, self._batch(self._draw(avoid=b.index)), []
         for kept in sorted({0, n // 8, n // 3, n}):
             on = self.on.clone()

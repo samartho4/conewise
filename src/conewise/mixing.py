@@ -12,6 +12,8 @@ that differ from token to token.
 
 from __future__ import annotations
 
+import math
+
 import torch
 from torch import Tensor
 
@@ -38,9 +40,9 @@ class Mixer:
         """The token embedding is the first row."""
         self.D[0] = change
 
-    def read(self, w: Tensor) -> Tensor:
-        """``w [R, up]``: weights of the first ``up`` rows.  Returns input differences ``[R, tokens, d]``."""
-        return torch.mm(w, self.D[: w.shape[1]]).view(-1, self.tokens, self.d)
+    def read(self, w: Tensor, first: int = 0) -> Tensor:
+        """``w [R, up]``: weights of ``up`` rows, starting at ``first``.  Returns input differences ``[R, tokens, d]``."""
+        return torch.mm(w, self.D[first : first + w.shape[1]]).view(-1, self.tokens, self.d)
 
     def write(self, rows: slice, change: Tensor, blk, bb) -> None:
         """``change [S, tokens, f]``: difference of the block's activations before its output matrix."""
@@ -50,13 +52,33 @@ class Mixer:
     def start_reverse(self) -> None:
         self.dD = torch.zeros_like(self.D)
 
-    def read_back(self, w: Tensor, g: Tensor, per_prompt: bool) -> Tensor:
+    def rescale(self, rows: slice) -> float:
+        """Keep the gradients of float16 in range before the block that wrote ``rows`` gets its turn.
+
+        In models with small embeddings they grow by many orders of magnitude on the way down.  Everything that is
+        still needed is scaled together; the result is the factor by which it is too small from now on.
+        """
+        low, high = self._adjoint(rows).aminmax()
+        top = float(torch.maximum(-low, high))
+        if not 0 < top < math.inf or 2.0**-7 < top < 2.0**3:
+            return 1.0
+        factor = 2.0 ** (round(math.log2(top)) + 1)
+        self._scale(rows.stop, 1 / factor)
+        return factor
+
+    def _adjoint(self, rows: slice) -> Tensor:
+        return self.dD[rows]
+
+    def _scale(self, up: int, factor: float) -> None:
+        self.dD[:up] *= factor
+
+    def read_back(self, w: Tensor, g: Tensor, per_prompt: bool, first: int = 0) -> Tensor:
         """``g [R, tokens, d]``: gradient at the result of ``read``.  Returns that of the weights, ``[(N,) up, R]``."""
-        up, g = w.shape[1], g.reshape(-1, self.tokens * self.d)
-        self.dD[:up].addmm_(w.t(), g)
+        up, g = slice(first, first + w.shape[1]), g.reshape(-1, self.tokens * self.d)
+        self.dD[up].addmm_(w.t(), g)
         if not per_prompt:
-            return torch.mm(self.D[:up], g.t()).to(self.dtype)
-        a, b = (t.view(t.shape[0], self.prompts, -1).transpose(0, 1) for t in (self.D[:up], g))
+            return torch.mm(self.D[up], g.t()).to(self.dtype)
+        a, b = (t.view(t.shape[0], self.prompts, -1).transpose(0, 1) for t in (self.D[up], g))
         return torch.bmm(a, b.transpose(1, 2)).to(self.dtype)
 
     def write_back(self, rows: slice, blk, bb) -> Tensor:
@@ -122,6 +144,13 @@ class PostNormMixer(Mixer):
 
     def start_reverse(self) -> None:
         self.dD, self.dG = torch.zeros_like(self.D), torch.zeros_like(self.G)
+
+    def _adjoint(self, rows: slice) -> Tensor:
+        return self.dD[:, len(self.layers) + rows.start : len(self.layers) + rows.stop]
+
+    def _scale(self, up: int, factor: float) -> None:
+        self.dD[:, : len(self.layers) + up] *= factor
+        self.dG *= factor
 
     def read_back(self, w: Tensor, g: Tensor, per_prompt: bool) -> Tensor:
         n, up, w = len(self.layers), w.shape[1], w.to(self.dtype)
