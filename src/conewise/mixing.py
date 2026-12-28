@@ -13,6 +13,7 @@ that differ from token to token.
 from __future__ import annotations
 
 import math
+from typing import Optional
 
 import torch
 from torch import Tensor
@@ -40,9 +41,16 @@ class Mixer:
         """The token embedding is the first row."""
         self.D[0] = change
 
-    def read(self, w: Tensor, first: int = 0) -> Tensor:
-        """``w [R, up]``: weights of ``up`` rows, starting at ``first``.  Returns input differences ``[R, tokens, d]``."""
-        return torch.mm(w, self.D[first : first + w.shape[1]]).view(-1, self.tokens, self.d)
+    def read(self, w: Tensor, first: int = 0, onto: Optional[Tensor] = None) -> Tensor:
+        """``w [R, up]``: weights of ``up`` rows, starting at ``first``.  Returns input differences ``[R, tokens, d]``.
+
+        ``onto``: what other rows contributed.  The result is added to it, in place.
+        """
+        D = self.D[first : first + w.shape[1]]
+        if onto is None:
+            return torch.mm(w, D).view(-1, self.tokens, self.d)
+        onto.view(len(w), -1).addmm_(w, D)
+        return onto
 
     def write(self, rows: slice, change: Tensor, blk, bb) -> None:
         """``change [S, tokens, f]``: difference of the block's activations before its output matrix."""

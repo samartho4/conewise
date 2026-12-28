@@ -197,7 +197,10 @@ def _make_block(dtype, kind, norm: _FinalNorm, W_in, b_in, W_out, b_out, core, *
         b = b + torch.einsum("d,rde->re", norm.bias, W_in)[:, None]
     if norm.centered:
         W = W - W.mean(1, keepdim=True)  # (x - mean(x)) @ W == x @ (W - row mean of W)
-    return _Block(kind, norm.centered, norm.eps, W.contiguous().to(dtype), b, W_out.contiguous().to(dtype), b_out, core, **more)
+    W = W.contiguous().to(dtype)
+    if W.device.type == "cuda":  # side by side in memory, so that the counterfactual run can use all of them as one matrix
+        W = W.transpose(0, 1).contiguous().transpose(0, 1)
+    return _Block(kind, norm.centered, norm.eps, W, b, W_out.contiguous().to(dtype), b_out, core, **more)
 
 
 def _split(w: Tensor, n: int) -> Tensor:
@@ -332,6 +335,8 @@ class EdgeKernel:
         self.copy_weights = self.device.type != "cuda"  # compiled circuits keep the weights they use; too much for a GPU
         self.split_batches = self.device.type == "cuda"  # a training batch may be too large for one pass
         self.joint = self.device.type == "cuda" and attn[0].post is None  # see _inputs; it changes the order of the sums
+        self.together = 4 if self.joint else 1  # layers that read together from all layers below them; needs ``joint``
+        self.keep_inputs = not self.joint  # for the reverse pass; else it computes them again, which needs half the memory
         self.passes = len(self.places) if self.device.type == "cuda" else 1  # that :meth:`each` runs at the same time
         self._workers: Optional[ThreadPoolExecutor] = None
 
@@ -651,18 +656,40 @@ class EdgeKernel:
         ends = [self.layout.upstream_of_attn(l) for l in range(1, len(self.part)) if self.part[l] != self.part[l - 1]]
         return [*ends, self.layout.n_src]
 
-    def _inputs(self, mix: Mixer, M: Tensor, l: int):
+    def _groups(self) -> list[tuple[int, int]]:
+        """Layers that read together, as (first, last + 1).  All layers of a group are on one device."""
+        out: list[tuple[int, int]] = []
+        for l in range(self.layout.n_layers):
+            if out and l - out[-1][0] < self.together and self.part[l] == self.part[l - 1]:
+                out[-1] = (out[-1][0], l + 1)
+            else:
+                out.append((l, l + 1))
+        return out
+
+    def _dst(self, l0: int, l1: int) -> slice:
+        """All destinations in the layers from ``l0`` to ``l1 - 1``."""
+        return slice(self.layout.attn_dst(l0).start, self.layout.mlp_dst(l1 - 1).stop)
+
+    def _ahead(self, mix: Mixer, M: Tensor, l0: int, l1: int) -> Optional[Tensor]:
+        """What a group of layers reads from the layers below it, ``[destinations, NW, d]``."""
+        return mix.read(M[: self.layout.upstream_of_attn(l0), self._dst(l0, l1)].t()) if self.joint else None
+
+    def _inputs(self, mix: Mixer, M: Tensor, l: int, l0: int, ahead: Optional[Tensor]):
         """Input differences of the heads of a layer and, when their outputs are known, of its MLP.
 
         Going through the outputs of all components below takes long, however few destinations read them.  With
-        ``joint``, the MLP reads together with the heads, and only what the heads of its own layer add comes later.
+        ``joint``, a group of layers does it once, for all heads and MLPs (``ahead``, which is used up).  Only what
+        the layers of the group, which starts with ``l0``, get from each other comes later.
         """
         lay, heads, mlp = self.layout, self.layout.attn_dst(l), self.layout.mlp_dst(l)
-        own, up = lay.attn_src(l), lay.upstream_of_attn(l)
+        own, up, below = lay.attn_src(l), lay.upstream_of_attn(l), lay.upstream_of_attn(l0)
         if self.joint:
-            both = mix.read(M[:up, heads.start : mlp.stop].t())
+            dst, first = self._dst(l, l + 1), self._dst(l0, l0 + 1).start
+            both = ahead[dst.start - first : dst.stop - first]
+            if l > l0:
+                mix.read(M[below:up, dst].t(), below, onto=both)
             yield both[:-1]
-            yield both[-1:] if lay.parallel else mix.read(M[own, mlp].t(), own.start).add_(both[-1:])
+            yield both[-1:] if lay.parallel else mix.read(M[own, mlp].t(), own.start, onto=both[-1:])
         else:
             yield mix.read(M[:up, heads].t())
             yield mix.read(M[: lay.upstream_of_mlp(l), mlp].t())
@@ -671,21 +698,23 @@ class EdgeKernel:
         lay, N, W = self.layout, base.N, base.W
         mixer = self._mixer(base, self._rows(), [(l, lay.attn_src(l)) for l in range(lay.n_layers)])
         mixer.embed(base.d0)
-        for l in range(lay.n_layers):
-            p = self.part[l]
-            mix = mixer.at(p, lay.upstream_of_attn(l))
-            for kind, delta in zip(("attn", "mlp"), self._inputs(mix, M[p], l)):
-                blk, bb, _, _, src = self._block(l, kind, base)
-                s, mu, y = self._block_in(blk, bb, delta)
-                with torch.enable_grad():
-                    y.requires_grad_(True)
-                    if kind == "attn":
-                        o = self._attend(blk, y, N, W, base.rope[p], base.prefix[l], base.attn_mask[p])
-                    else:
-                        o = blk.core(y)
-                o0 = bb.o if bb.o is not None else blk.core(bb.y)
-                mix.write(src, o.detach() - o0, blk, bb)
-                tape.append((delta, s, mu, y, o))
+        for l0, l1 in self._groups():
+            p = self.part[l0]
+            mix = mixer.at(p, lay.upstream_of_attn(l0))
+            ahead = self._ahead(mix, M[p], l0, l1)
+            for l in range(l0, l1):
+                for kind, delta in zip(("attn", "mlp"), self._inputs(mix, M[p], l, l0, ahead)):
+                    blk, bb, _, _, src = self._block(l, kind, base)
+                    s, mu, y = self._block_in(blk, bb, delta)
+                    with torch.enable_grad():
+                        y.requires_grad_(True)
+                        if kind == "attn":
+                            o = self._attend(blk, y, N, W, base.rope[p], base.prefix[l], base.attn_mask[p])
+                        else:
+                            o = blk.core(y)
+                    o0 = bb.o if bb.o is not None else blk.core(bb.y)
+                    mix.write(src, o.detach() - o0, blk, bb)
+                    tape.append((delta if self.keep_inputs else None, s, mu, y, o))
         final = base.final + mix.read(M[-1][:, -1:].t()).to(self.dtype)[0]
         return mixer, final
 
@@ -715,7 +744,8 @@ class EdgeKernel:
             after = sum(b.W_out.shape[0] * b.W_out.shape[1] for b in mine)  # and come out of them
             targets, most = sum(b.W_in.shape[0] for b in mine), max(b.W_in.shape[0] for b in mine)
             if grad:
-                need = low * d * (2 * rows + targets + 3 * most) + 4 * (6 * before + 3 * after + 2 * d * len(mine))
+                inputs = targets if self.keep_inputs else 2 * self.together * (most + 1)
+                need = low * d * (2 * rows + inputs + 3 * most) + 4 * (3 * before + 3 * after + 3 * d * len(mine))
             else:
                 need = low * d * (rows + 4 * most) + 4 * (2 * before + after + d * len(mine))
             room.append(self.gpu_share * free / (need * (1.5 if mine[0].post is not None else 1)))
@@ -845,34 +875,51 @@ class EdgeKernel:
             mixer.start_reverse()
             mix = mixer.back(self.part[-1])
             G[..., -1:] = mix.read_back(M[-1][:, -1:].t(), (gf / unit).to(self.lo), per_prompt) * unit
-            for l in range(lay.n_layers - 1, -1, -1):
-                p = self.part[l]
-                mix = mixer.back(p)
-                if small_range:
-                    unit *= mix.rescale(slice(lay.attn_src(l).start, lay.mlp_src(l).stop))
-                for kind in ("mlp", "attn"):
-                    blk, bb, up, dst, src = self._block(l, kind, base)
-                    delta, s, mu, y, o = tape.pop()
-                    (gy,) = torch.autograd.grad(o, y, mix.write_back(src, blk, bb))
-                    y = y.detach()
-                    c = (gy * (y - blk.b_in)).sum(-1, keepdim=True).mul_(s * s).div_(-d)  # [R, NW, 1]
-                    gd = torch.bmm((gy * s).to(self.lo), blk.W_in.transpose(1, 2))  # [R, NW, d]
-                    if self._half(blk):
-                        gd.addcmul_(delta, c.to(self.lo))
-                    else:
-                        for r in self._row_chunks(gd.shape[0], NW):
-                            x = delta[r].to(self.dtype, copy=True).add_(bb.x)
-                            if mu is not None:
-                                x -= mu[r][..., None]
-                            gd[r] = x.mul_(c[r]).add_(gd[r])
-                    if self.joint and kind == "mlp":  # what it read from below goes back together with the heads' part
-                        late, own = gd, lay.attn_src(l)
-                        if not lay.parallel:
+            for l0, l1 in reversed(self._groups()):
+                p = self.part[l0]
+                mix, below, group = mixer.back(p), lay.upstream_of_attn(l0), self._dst(l0, l1)
+                ahead = None if self.keep_inputs else self._ahead(mix, M[p], l0, l1)
+                if self.joint:  # gradients at everything the group reads; the layers below it get them all at once
+                    late = torch.empty(group.stop - group.start, NW, d, dtype=self.lo, device=self.places[p])
+                for l in range(l1 - 1, l0 - 1, -1):
+                    all_dst, up = self._dst(l, l + 1), lay.upstream_of_attn(l)
+                    here = slice(all_dst.start - group.start, all_dst.stop - group.start)
+                    if small_range:
+                        factor = mix.rescale(slice(lay.attn_src(l).start, lay.mlp_src(l).stop))
+                        unit *= factor
+                        if factor != 1 and l + 1 < l1:
+                            late[here.stop :] /= factor
+                    again = None if self.keep_inputs else [*self._inputs(mix, M[p], l, l0, ahead)]
+                    for kind in ("mlp", "attn"):
+                        blk, bb, sources, dst, src = self._block(l, kind, base)
+                        delta, s, mu, y, o = tape.pop()
+                        (gy,) = torch.autograd.grad(o, y, mix.write_back(src, blk, bb))
+                        y = y.detach()
+                        c = (gy * (y - blk.b_in)).sum(-1, keepdim=True).mul_(s * s).div_(-d)  # [R, NW, 1]
+                        gd = late[dst.start - group.start : dst.stop - group.start] if self.joint else None
+                        gd = torch.bmm((gy * s).to(self.lo), blk.W_in.transpose(1, 2), out=gd)  # [R, NW, d]
+                        if delta is None:
+                            delta = again[kind == "mlp"]
+                            if self._half(blk):
+                                delta.add_(bb.x.to(self.lo))
+                        if self._half(blk):
+                            gd.addcmul_(delta, c.to(self.lo))
+                        else:
+                            for r in self._row_chunks(gd.shape[0], NW):
+                                x = delta[r].to(self.dtype, copy=True).add_(bb.x)
+                                if mu is not None:
+                                    x -= mu[r][..., None]
+                                gd[r] = x.mul_(c[r]).add_(gd[r])
+                        if not self.joint:
+                            G[..., :sources, dst] = mix.read_back(M[p][:sources, dst].t(), gd, per_prompt) * unit
+                        elif kind == "mlp" and not lay.parallel:  # the heads of the same layer have to know before their turn
+                            own = lay.attn_src(l)
                             G[..., own, dst] = mix.read_back(M[p][own, dst].t(), gd, per_prompt, own.start) * unit
-                        continue
-                    if self.joint:
-                        dst, gd = slice(dst.start, dst.stop + 1), torch.cat((gd, late))
-                    G[..., :up, dst] = mix.read_back(M[p][:up, dst].t(), gd, per_prompt) * unit
+                    if self.joint and l > l0:  # and so do the lower layers of the group
+                        w = M[p][below:up, all_dst].t()
+                        G[..., below:up, all_dst] = mix.read_back(w, late[here], per_prompt, below) * unit
+                if self.joint:
+                    G[..., :below, group] = mix.read_back(M[p][:below, group].t(), late, per_prompt) * unit
         return value.detach(), G, logits.detach()
 
 

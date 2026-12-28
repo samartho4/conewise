@@ -47,13 +47,18 @@ def test_circuits_without_a_copy_of_the_weights(family):
     torch.testing.assert_close(k.scores(circuits(k), b), want, rtol=0, atol=0)
 
 
+@pytest.mark.parametrize("keep", (True, False))
+@pytest.mark.parametrize("together", (1, 2, 9))
 @pytest.mark.parametrize("parts", (1, 2))
 @pytest.mark.parametrize("family", SPLIT)
-def test_reading_the_inputs_of_a_layer_together(family, parts):
+def test_reading_the_inputs_of_several_layers_together(family, parts, together, keep):
     model = tiny(family)
     apart = cw.EdgeKernel.from_hf(model)
     joint = cw.EdgeKernel.from_hf(model, device=["cpu"] * parts)
-    joint.joint = True
+    joint.joint, joint.together, joint.keep_inputs = True, together, keep
+    groups = joint._groups()
+    assert [l for a, b in groups for l in range(a, b)] == list(range(joint.layout.n_layers))
+    assert all(b - a <= together and len({joint.part[l] for l in range(a, b)}) == 1 for a, b in groups)
     b = batch(model.config.vocab_size)
     torch.testing.assert_close(joint.scores(circuits(joint), b), apart.scores(circuits(apart), b))
     for m in circuits(apart):
@@ -126,8 +131,8 @@ def test_half_precision_when_gradients_grow_on_the_way_down(factor, parts):
     exact, half = cw.EdgeKernel.from_hf(model), cw.EdgeKernel.from_hf(model, torch.float16, device=["cpu"] * parts)
     b, lay = batch(model.config.vocab_size), exact.layout
     for m in (circuits(exact)[0], exact.full_mask()):
-        for joint in (False, True):
-            half.joint = joint
+        for joint, together in ((False, 1), (True, 1), (True, 2), (True, 9)):
+            half.joint, half.together, half.keep_inputs = joint, together, not joint
             (_, a, za), (_, g, zg) = (k.value_and_grad(m, b) for k in (exact, half))
             torch.testing.assert_close(za, zg, rtol=0.01, atol=0.01)
             for l in range(lay.n_layers):
