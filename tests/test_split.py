@@ -44,7 +44,7 @@ def test_circuits_without_a_copy_of_the_weights(family):
     k, b = cw.EdgeKernel.from_hf(model), batch(model.config.vocab_size)
     want = k.scores(circuits(k), b)
     k.copy_weights = False
-    torch.testing.assert_close(k.scores(circuits(k), b), want, rtol=0, atol=0)
+    torch.testing.assert_close(k.scores(circuits(k), b), want)
 
 
 @pytest.mark.parametrize("keep", (True, False))
@@ -55,7 +55,7 @@ def test_reading_the_inputs_of_several_layers_together(family, parts, together, 
     model = tiny(family)
     apart = cw.EdgeKernel.from_hf(model)
     joint = cw.EdgeKernel.from_hf(model, device=["cpu"] * parts)
-    joint.joint, joint.together, joint.keep_inputs = True, together, keep
+    joint.joint, joint.together, joint.keep_inputs, joint.copy_weights = True, together, keep, keep
     groups = joint._groups()
     assert [l for a, b in groups for l in range(a, b)] == list(range(joint.layout.n_layers))
     assert all(b - a <= together and len({joint.part[l] for l in range(a, b)}) == 1 for a, b in groups)

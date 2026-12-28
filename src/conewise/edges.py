@@ -747,7 +747,7 @@ class EdgeKernel:
                 inputs = targets if self.keep_inputs else 2 * self.together * (most + 1)
                 need = low * d * (2 * rows + inputs + 3 * most) + 4 * (3 * before + 3 * after + 3 * d * len(mine))
             else:
-                need = low * d * (rows + 4 * most) + 4 * (2 * before + after + d * len(mine))
+                need = low * d * (rows + (self.together + 3) * most) + 4 * (2 * before + after + d * len(mine))
             room.append(self.gpu_share * free / (need * (1.5 if mine[0].post is not None else 1)))
         return min(room)
 
@@ -945,6 +945,8 @@ class _Step(NamedTuple):
     weights: Tensor  # [R, sources]: what it reads
     first: int = 0  # the first source that ``weights`` is about
     guest: bool = False  # the last row of ``weights`` belongs to the MLP of the same layer
+    ahead: Optional[Tensor] = None  # at the start of a group of layers: what all its steps read from the layers below
+    share: Optional[slice] = None  # the rows of this step in that
 
 
 class CompiledCircuit:
@@ -963,10 +965,14 @@ class CompiledCircuit:
         M = (soft * keep).to(kernel.lo)
         alive = keep.any(1)
         self.n_edges = int(keep.sum())
+        self.gathered = kernel.copy_weights  # else the weights are gathered whenever the circuit runs
+        for l in range(lay.n_layers):
+            heads = lay.attn_src(l)
+            if not self.gathered and 2 * int(alive[heads].sum()) > lay.n_heads:
+                alive[heads] = True  # running a few heads that nothing reads takes less time than gathering the others
         self.sources = torch.nonzero(alive).flatten()
         row = {int(s): i for i, s in enumerate(self.sources)}
         self.has_input = bool(alive[0])
-        self.gathered = kernel.copy_weights  # else the weights are gathered whenever the circuit runs
         self.steps = []
         H = lay.n_heads
         for l in range(lay.n_layers):
@@ -994,8 +1000,25 @@ class CompiledCircuit:
                     self.steps.append(heads._replace(weights=torch.cat((heads.weights, step.weights[:, :n])), guest=True))
                     step = step._replace(weights=step.weights[:, n:].contiguous(), first=n)
                 self.steps.append(step)
+        if kernel.joint and kernel.together > 1:
+            self._read_ahead(kernel._groups())
         self.readout = M[self.sources][:, -1:].t().contiguous().to(kernel.places[-1])
         self.rows = [int((self.sources < n).sum()) for n in kernel._rows()]
+
+    def _read_ahead(self, groups: list[tuple[int, int]]) -> None:
+        """Let the layers of a group go through the outputs of the layers below them together, as in the kernel."""
+        for l0, l1 in groups:
+            mine = [i for i, s in enumerate(self.steps) if l0 <= s.layer < l1]
+            if not mine or not (below := self.steps[mine[0]].out.start):
+                continue
+            parts, n = [], 0
+            for i in mine:
+                s = self.steps[i]
+                if s.first < below:  # always 0; else it only reads from its own layer
+                    parts.append(s.weights[:, :below])
+                    rows = slice(n, n + len(s.weights))
+                    self.steps[i], n = s._replace(weights=s.weights[:, below:].contiguous(), first=below, share=rows), rows.stop
+            self.steps[mine[0]] = self.steps[mine[0]]._replace(ahead=torch.cat(parts))
 
     @torch.no_grad()
     def final(self, base: Base) -> Tensor:
@@ -1006,8 +1029,8 @@ class CompiledCircuit:
         mixer = k._mixer(base, self.rows, [(s.layer, s.out) for s in self.steps if s.kind == "attn"])
         if self.has_input:
             mixer.embed(base.d0)
-        late = None
-        for l, kind, blk, rows, units, out, weights, start, guest in self.steps:
+        late = ahead = None
+        for l, kind, blk, rows, units, out, weights, start, guest, group, share in self.steps:
             bb = (base.attn if kind == "attn" else base.mlp)[l]
             prefix = base.prefix[l]
             if rows is not None:
@@ -1016,7 +1039,12 @@ class CompiledCircuit:
                 prefix = None if prefix is None else tuple(t[units] for t in prefix)
             p = k.part[l]
             mix = mixer.at(p, out.start)
-            delta = mix.read(weights, start) if start else mix.read(weights)
+            if group is not None:
+                ahead = mix.read(group)
+            if share is not None:
+                delta = mix.read(weights, start, onto=ahead[share]) if weights.shape[1] else ahead[share]
+            else:
+                delta = mix.read(weights, start) if start else mix.read(weights)
             if guest:
                 delta, late = delta[:-1], delta[-1:]
             elif late is not None:
