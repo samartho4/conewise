@@ -13,10 +13,23 @@ The two want different circuits, so there is one search for each. If you want to
 
 ## Public test split
 
-1,000 prompts for the names task (IOI), 50 for multiple choice. The columns with percentages are the faithfulness of the nine
-circuits.
+All twelve pairs of a model and a task. IOI is the names task, ARC the AI2 Reasoning Challenge. A dash means that an entry
+has no circuits for a pair.
 
 ### CMD (lower is better)
+
+<!-- OVERVIEW-CMD -->
+| | **conewise** | [Ray edge exchange](https://huggingface.co/GardienNova/mib-ray-edge-exchange) | [ATLAS-RELIC](https://huggingface.co/Phoenix-ATLAS-RELIC/atlas-relic-mib-circuits) | [Response-calibrated matching](https://huggingface.co/FugeCantabile/mib-response-calibrated-circuits) | [Espalier](https://huggingface.co/espalier-benchmark/espalier-mib-submission) | [IterReLin, faithful version](https://huggingface.co/WhyNotZJ/mib-circuits-reline) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GPT-2, IOI | **0.0049** | 0.0087 | 0.0139 | 0.0102 | 0.0116 | 0.0346 |
+| Qwen2.5-0.5B, IOI | 0.0043 | 0.0080 | 0.0072 | 0.0071 | 0.0095 | **0.0011** |
+| Qwen2.5-0.5B, multiple choice | **0.0010** | 0.0035 | 0.0582 | 0.0035 | 0.0675 | 0.0046 |
+<!-- /OVERVIEW-CMD -->
+
+<details>
+<summary>All sizes, with 95% intervals</summary>
+
+The columns with percentages are the faithfulness of the nine circuits.
 
 <!-- CMD -->
 **GPT-2, IOI** (1,000 prompts)
@@ -30,7 +43,7 @@ circuits.
 | ATLAS-RELIC | 0.0139 | 0.0130 to 0.0148 | 0.107 | 0.230 | 0.617 | 0.782 | 1.069 | 0.977 | 0.955 | 0.992 | 1.003 |
 | IterReLin, faithful version | 0.0346 | 0.0260 to 0.0429 | 0.679 | 0.822 | 0.872 | 0.885 | 0.896 | 0.893 | 0.893 | 0.961 | 0.973 |
 
-Difference of conewise, prompt by prompt, with 95% intervals: -0.0038 against Ray edge exchange (-0.0047 to -0.0030); -0.0053 against Response-calibrated matching (-0.0069 to -0.0042); -0.0067 against Espalier (-0.0079 to -0.0057); -0.0090 against ATLAS-RELIC (-0.0101 to -0.0079); -0.0298 against IterReLin (faithful) (-0.0380 to -0.0211).
+Difference of conewise, prompt by prompt, with 95% intervals: -0.0038 against Ray edge exchange (-0.0047 to -0.0030); -0.0053 against Response-calibrated matching (-0.0069 to -0.0042); -0.0067 against Espalier (-0.0079 to -0.0057); -0.0090 against ATLAS-RELIC (-0.0101 to -0.0079); -0.0298 against IterReLin, faithful version (-0.0380 to -0.0211).
 
 **Qwen2.5-0.5B, IOI** (1,000 prompts)
 
@@ -43,7 +56,7 @@ Difference of conewise, prompt by prompt, with 95% intervals: -0.0038 against Ra
 | Ray edge exchange | 0.0080 | 0.0068 to 0.0092 | 0.679 | 0.947 | 0.929 | 0.912 | 0.950 | 0.981 | 0.971 | 0.989 | 0.998 |
 | Espalier | 0.0095 | 0.0086 to 0.0106 | 0.294 | 0.461 | 0.885 | 1.007 | 1.070 | 0.951 | 0.967 | 0.998 | 0.997 |
 
-Difference of conewise, prompt by prompt, with 95% intervals: -0.0038 against Ray edge exchange (-0.0047 to -0.0027); -0.0028 against Response-calibrated matching (-0.0043 to -0.0013); -0.0053 against Espalier (-0.0063 to -0.0044); -0.0030 against ATLAS-RELIC (-0.0040 to -0.0021); +0.0031 against IterReLin (faithful) (-0.0040 to +0.0043).
+Difference of conewise, prompt by prompt, with 95% intervals: -0.0038 against Ray edge exchange (-0.0047 to -0.0027); -0.0028 against Response-calibrated matching (-0.0043 to -0.0013); -0.0053 against Espalier (-0.0063 to -0.0044); -0.0030 against ATLAS-RELIC (-0.0040 to -0.0021); +0.0031 against IterReLin, faithful version (-0.0040 to +0.0043).
 
 **Qwen2.5-0.5B, multiple choice** (50 prompts)
 
@@ -56,11 +69,24 @@ Difference of conewise, prompt by prompt, with 95% intervals: -0.0038 against Ra
 | ATLAS-RELIC | 0.0582 | 0.0522 to 0.0642 | 0.475 | 0.661 | 0.876 | 1.163 | 1.652 | 1.288 | 0.928 | 0.878 | 1.003 |
 | Espalier | 0.0675 | 0.0636 to 0.0713 | 0.306 | 0.296 | 0.559 | 0.653 | 0.762 | 0.455 | 0.672 | 0.955 | 0.997 |
 
-Difference of conewise, prompt by prompt, with 95% intervals: -0.0025 against Ray edge exchange (-0.0067 to +0.0000); -0.0024 against Response-calibrated matching (-0.0072 to -0.0006); -0.0665 against Espalier (-0.0698 to -0.0616); -0.0572 against ATLAS-RELIC (-0.0623 to -0.0505); -0.0036 against IterReLin (faithful) (-0.0151 to +0.0013).
+Difference of conewise, prompt by prompt, with 95% intervals: -0.0025 against Ray edge exchange (-0.0067 to +0.0000); -0.0024 against Response-calibrated matching (-0.0072 to -0.0006); -0.0665 against Espalier (-0.0698 to -0.0616); -0.0572 against ATLAS-RELIC (-0.0623 to -0.0505); -0.0036 against IterReLin, faithful version (-0.0151 to +0.0013).
 
 <!-- /CMD -->
 
+</details>
+
 ### CPR (higher is better)
+
+<!-- OVERVIEW-CPR -->
+| | **conewise** | [MAttr](https://huggingface.co/aryaman/mattr-mib-circuits) | [IterReLin](https://huggingface.co/WhyNotZJ/mib-circuits-reline) |
+| --- | ---: | ---: | ---: |
+| GPT-2, IOI | **8.96** | 7.94 | 8.76 |
+| Qwen2.5-0.5B, IOI | **4.68** | 4.06 | 4.42 |
+| Qwen2.5-0.5B, multiple choice | **7.65** | 7.01 | 7.51 |
+<!-- /OVERVIEW-CPR -->
+
+<details>
+<summary>All sizes, with 95% intervals</summary>
 
 <!-- CPR -->
 **GPT-2, IOI** (1,000 prompts)
@@ -69,7 +95,7 @@ Difference of conewise, prompt by prompt, with 95% intervals: -0.0025 against Ra
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **conewise** | 8.955 | 8.786 to 9.126 | 0.18 | 0.18 | 2.96 | 5.77 | 9.25 | 10.96 | 11.70 | 11.89 | 11.93 |
 | IterReLin | 8.756 | 8.591 to 8.926 | 0.68 | 1.54 | 3.51 | 5.90 | 9.20 | 10.78 | 11.42 | 11.62 | 11.62 |
-| MAttr | 7.943 | 7.795 to 8.095 | 0.69 | 1.64 | 3.23 | 6.46 | 8.64 | 9.99 | 10.38 | 10.42 | 10.48 |
+| MAttr | 7.943 | 7.795 to 8.096 | 0.69 | 1.64 | 3.23 | 6.46 | 8.64 | 9.99 | 10.38 | 10.42 | 10.48 |
 
 Difference of conewise, prompt by prompt, with 95% intervals: +0.199 against IterReLin (+0.179 to +0.218); +1.013 against MAttr (+0.982 to +1.043).
 
@@ -79,21 +105,23 @@ Difference of conewise, prompt by prompt, with 95% intervals: +0.199 against Ite
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **conewise** | 4.676 | 4.611 to 4.744 | 1.40 | 2.99 | 4.20 | 4.95 | 5.39 | 5.81 | 5.85 | 5.98 | 5.98 |
 | IterReLin | 4.416 | 4.354 to 4.481 | 1.56 | 2.96 | 4.51 | 4.91 | 5.36 | 5.55 | 5.56 | 5.60 | 5.60 |
-| MAttr | 4.062 | 4.006 to 4.121 | 1.69 | 3.09 | 4.39 | 4.84 | 5.12 | 5.19 | 5.20 | 5.10 | 5.08 |
+| MAttr | 4.062 | 4.007 to 4.121 | 1.69 | 3.09 | 4.39 | 4.84 | 5.12 | 5.19 | 5.20 | 5.10 | 5.08 |
 
-Difference of conewise, prompt by prompt, with 95% intervals: +0.260 against IterReLin (+0.248 to +0.272); +0.614 against MAttr (+0.596 to +0.633).
+Difference of conewise, prompt by prompt, with 95% intervals: +0.260 against IterReLin (+0.249 to +0.272); +0.614 against MAttr (+0.596 to +0.633).
 
 **Qwen2.5-0.5B, multiple choice** (50 prompts)
 
 | | CPR | 95% interval | 0.1% | 0.2% | 0.5% | 1% | 2% | 5% | 10% | 20% | 50% |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **conewise** | 7.651 | 7.367 to 7.979 | 2.53 | 3.42 | 5.71 | 7.37 | 8.78 | 9.64 | 9.89 | 10.02 | 10.02 |
+| **conewise** | 7.651 | 7.366 to 7.979 | 2.53 | 3.42 | 5.71 | 7.37 | 8.78 | 9.64 | 9.89 | 10.02 | 10.02 |
 | IterReLin | 7.515 | 7.232 to 7.834 | 2.67 | 3.35 | 5.18 | 6.80 | 8.11 | 9.40 | 9.78 | 9.86 | 9.86 |
 | MAttr | 7.006 | 6.746 to 7.302 | 2.10 | 3.72 | 5.82 | 7.55 | 8.62 | 9.27 | 9.38 | 9.19 | 8.96 |
 
 Difference of conewise, prompt by prompt, with 95% intervals: +0.137 against IterReLin (+0.125 to +0.148); +0.645 against MAttr (+0.615 to +0.678).
 
 <!-- /CPR -->
+
+</details>
 
 ## Prompts that nobody has seen
 
@@ -105,24 +133,21 @@ has 1,000 such prompts, in the sentence patterns of the public test split. Multi
 CMD:
 
 <!-- OVERVIEW-UNSEEN-CMD -->
-| | GPT-2, IOI | Qwen2.5-0.5B, IOI | Qwen2.5-0.5B, multiple choice |
-| --- | ---: | ---: | ---: |
-| **conewise** | **0.0037** | **0.0035** | 0.0009 |
-| [Ray edge exchange](https://huggingface.co/GardienNova/mib-ray-edge-exchange) | 0.0113 | 0.0110 | 0.0040 |
-| [Response-calibrated matching](https://huggingface.co/FugeCantabile/mib-response-calibrated-circuits) | 0.0119 | 0.0121 | 0.0031 |
-| [ATLAS-RELIC](https://huggingface.co/Phoenix-ATLAS-RELIC/atlas-relic-mib-circuits) | 0.0084 | 0.0164 | 0.0585 |
-| [Espalier](https://huggingface.co/espalier-benchmark/espalier-mib-submission) | 0.0094 | 0.0089 | 0.0719 |
-| [IterReLin](https://huggingface.co/WhyNotZJ/mib-circuits-reline), faithful version | 0.2344 | 0.0678 | **0.0002** |
+| | **conewise** | [Ray edge exchange](https://huggingface.co/GardienNova/mib-ray-edge-exchange) | [ATLAS-RELIC](https://huggingface.co/Phoenix-ATLAS-RELIC/atlas-relic-mib-circuits) | [Response-calibrated matching](https://huggingface.co/FugeCantabile/mib-response-calibrated-circuits) | [Espalier](https://huggingface.co/espalier-benchmark/espalier-mib-submission) | [IterReLin, faithful version](https://huggingface.co/WhyNotZJ/mib-circuits-reline) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| GPT-2, IOI | **0.0037** | 0.0113 | 0.0084 | 0.0119 | 0.0094 | 0.2344 |
+| Qwen2.5-0.5B, IOI | **0.0035** | 0.0110 | 0.0164 | 0.0121 | 0.0089 | 0.0678 |
+| Qwen2.5-0.5B, multiple choice | 0.0009 | 0.0040 | 0.0585 | 0.0031 | 0.0719 | **0.0002** |
 <!-- /OVERVIEW-UNSEEN-CMD -->
 
 CPR:
 
 <!-- OVERVIEW-UNSEEN-CPR -->
-| | GPT-2, IOI | Qwen2.5-0.5B, IOI | Qwen2.5-0.5B, multiple choice |
+| | **conewise** | [MAttr](https://huggingface.co/aryaman/mattr-mib-circuits) | [IterReLin](https://huggingface.co/WhyNotZJ/mib-circuits-reline) |
 | --- | ---: | ---: | ---: |
-| **conewise** | **7.99** | **4.03** | **7.66** |
-| [IterReLin](https://huggingface.co/WhyNotZJ/mib-circuits-reline) | 5.86 | 3.14 | 7.53 |
-| [MAttr](https://huggingface.co/aryaman/mattr-mib-circuits) | 5.92 | 2.65 | 7.00 |
+| GPT-2, IOI | **7.99** | 5.92 | 5.86 |
+| Qwen2.5-0.5B, IOI | **4.03** | 2.65 | 3.14 |
+| Qwen2.5-0.5B, multiple choice | **7.66** | 7.00 | 7.53 |
 <!-- /OVERVIEW-UNSEEN-CPR -->
 
 We do not know how the other circuits were trained, and some may have been chosen with the public test split in mind, as the
@@ -130,18 +155,23 @@ benchmark allows. These tables show how well circuits carry over to new words, n
 
 ## How the numbers were made
 
-- **Training prompts.** The sentence patterns of the public training and validation splits, filled with their names and objects
-  and with new ones ([`wider_prompts.py`](wider_prompts.py)). Nothing that occurs in the public test split was used.
-- **CMD circuits** come from `MatchSearch`. **CPR circuits** come from `CircuitSearch`, first on the public training split, then
-  continued on the wider prompts. All settings are in [`entry.py`](entry.py). [How it works](../../docs/how-it-works.md)
-  explains both.
+- **Training prompts.** For the names task and multiple choice: the sentence patterns of the public training and validation
+  splits, filled with their names and objects and with new ones ([`wider_prompts.py`](wider_prompts.py)). For arithmetic and ARC:
+  the public training split. Nothing that occurs in the public test split was used.
+- **CMD circuits** come from `MatchSearch` and **CPR circuits** from `CircuitSearch`. [How it works](../../docs/how-it-works.md)
+  explains both. For GPT-2 and Qwen2.5, the CPR search first ran on the public training split and then continued on the wider
+  prompts. All settings are in [`entry.py`](entry.py) for these two models, and in [`large.py`](large.py) for the others.
 - **Choosing.** Circuits and settings were chosen on held-out prompts, never on the test split.
-- **Looks at the public test split.** Every circuit in the tables was scored once. Earlier versions had been scored before:
-  one of each CPR set (8.84, 4.50 and 7.55), and two of the GPT-2 CMD set (0.037 and 0.023).
-- **Everybody is scored with the same code.** Circuits of other submissions were downloaded on 26 December 2026 from the repositories
-  that the leaderboard links to, and scored on the same prompts by [`score_submissions.py`](score_submissions.py).
+- **Looks at the public test split.** Every circuit in the tables was scored once. Earlier versions for GPT-2 and Qwen2.5 had
+  been scored before: one of each CPR set (8.84, 4.50 and 7.55), and two of the GPT-2 CMD set (0.037 and 0.023).
+- **Everybody is scored with the same code.** Circuits of other submissions were downloaded between 26 and 29 December 2026 from
+  the repositories that the leaderboard links to, and scored on the same prompts by [`score_submissions.py`](score_submissions.py).
+- **Which other entries.** For GPT-2 and Qwen2.5, we scored all with public circuits and show the best ones. For Gemma 2 and
+  Llama 3.1, we scored the entry with the highest CPR on the leaderboard (MAttr), and for CMD those that try to match the
+  model and have circuits for all twelve pairs.
 - **That code is not the official evaluator, but agrees with it.** See below.
-- **Hardware:** two CPU cores with 6 GB of memory. No GPU.
+- **Hardware.** GPT-2 and Qwen2.5: two CPU cores with 6 GB of memory. Gemma 2: two NVIDIA T4 GPUs, one search on each. Llama 3.1:
+  one NVIDIA L4. On the GPUs, searches and scores used float16.
 
 To repeat it for GPT-2 and the names task:
 
@@ -163,8 +193,6 @@ choice.
 ## What the numbers do not show
 
 - **They are not leaderboard scores.** The leaderboard uses its private split.
-- **Three of twelve columns.** The leaderboard also has Gemma 2, Llama 3.1 and three more tasks. The searches support both
-  models, but they need more memory than this machine has.
 - **A high CPR is not an explanation.** Those circuits amplify the behaviour many times over.
 
 ## Agreement with the official evaluator

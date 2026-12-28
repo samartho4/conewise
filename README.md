@@ -58,29 +58,17 @@ Compared with plain hooks, TransformerLens 4.5, nnsight 0.8 and pyvene 0.1.8, ea
 variants. How much is saved depends on where the clean and the corrupt prompt differ.
 [All numbers](benchmarks/sweeps/RESULTS.md)
 
-**Circuits.** Small parts of a model that carry a behaviour, scored on the public test split of the MIB benchmark. The
-first score, CMD, says how far the circuits are from behaving like the whole model. Lower is better:
+**Circuits.** Small parts of a model that carry a behaviour, scored on the public test split of the MIB benchmark. CMD says
+how far circuits are from behaving like the whole model: lower is better. CPR rewards circuits that do the task as strongly as
+possible: higher is better.
 
-<!-- CMD -->
-| | GPT-2, IOI | Qwen2.5-0.5B, IOI | Qwen2.5-0.5B, multiple choice |
-| --- | ---: | ---: | ---: |
-| **conewise** | **0.0049** | 0.0043 | **0.0010** |
-| [Ray edge exchange](https://huggingface.co/GardienNova/mib-ray-edge-exchange) | 0.0087 | 0.0080 | 0.0035 |
-| [Response-calibrated matching](https://huggingface.co/FugeCantabile/mib-response-calibrated-circuits) | 0.0102 | 0.0071 | 0.0035 |
-| [IterReLin](https://huggingface.co/WhyNotZJ/mib-circuits-reline), faithful version | 0.0346 | **0.0011** | 0.0046 |
-| [ATLAS-RELIC](https://huggingface.co/Phoenix-ATLAS-RELIC/atlas-relic-mib-circuits) | 0.0139 | 0.0072 | 0.0582 |
-| [Espalier](https://huggingface.co/espalier-benchmark/espalier-mib-submission) | 0.0116 | 0.0095 | 0.0675 |
-<!-- /CMD -->
-
-The second, CPR, rewards circuits that do the task as strongly as possible. Higher is better:
-
-<!-- CPR -->
-| | GPT-2, IOI | Qwen2.5-0.5B, IOI | Qwen2.5-0.5B, multiple choice |
-| --- | ---: | ---: | ---: |
-| **conewise** | **8.96** | **4.68** | **7.65** |
-| [IterReLin](https://huggingface.co/WhyNotZJ/mib-circuits-reline) | 8.76 | 4.42 | 7.51 |
-| [MAttr](https://huggingface.co/aryaman/mattr-mib-circuits) | 7.94 | 4.06 | 7.01 |
-<!-- /CPR -->
+<!-- MIB -->
+| | CMD: conewise | best other entry | CPR: conewise | best other entry |
+| --- | ---: | :--- | ---: | :--- |
+| GPT-2, IOI | **0.0049** | 0.0087 (Ray edge exchange) | **8.96** | 8.76 (IterReLin) |
+| Qwen2.5-0.5B, IOI | 0.0043 | **0.0011** (IterReLin, faithful version) | **4.68** | 4.42 (IterReLin) |
+| Qwen2.5-0.5B, multiple choice | **0.0010** | 0.0035 (Response-calibrated matching) | **7.65** | 7.51 (IterReLin) |
+<!-- /MIB -->
 
 All were scored with the same code. These are not leaderboard scores: the leaderboard uses a private split.
 [All numbers, and how they were made](benchmarks/mib/README.md)
