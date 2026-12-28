@@ -79,7 +79,7 @@ All were scored with the same code. These are not leaderboard scores: the leader
 ## Install
 
 ```bash
-pip install https://huggingface.co/samartho4/conewise-mib-circuits/resolve/main/code/conewise-0.1.0-py3-none-any.whl
+pip install https://huggingface.co/samartho4/conewise-mib-circuits/resolve/main/code/conewise-0.2.0-py3-none-any.whl
 ```
 
 conewise is not on PyPI yet. From a copy of the source folder, `pip install ./conewise` does the same.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- Circuit searches on GPUs, tried with Gemma 2 2B and Llama 3.1 8B. Layers read in groups, the reverse pass computes its
+  inputs again instead of keeping them, float16 no longer overflows, and two GPUs can share a model.
+- `benchmarks/mib/large.py` has the searches for the two large models. There are now circuits for all twelve pairs of the
+  Mechanistic Interpretability Benchmark.
+- `conewise bench` takes `--device cuda`, also with two GPUs, and `--fast` means half precision there.
+- The speed benchmark can run on a GPU.
+- A tour of the library as a notebook.
+
 ## 0.1.0
 
 First version.

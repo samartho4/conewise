@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 # Names are imported on first use: torch and transformers take seconds to load, and the command line
 # and the MCP server should start at once.
