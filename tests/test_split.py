@@ -30,7 +30,9 @@ def test_a_split_model_gives_the_same_scores_and_gradients(family, parts):
     torch.testing.assert_close(split.scores(circuits(split), b), whole.scores(circuits(whole), b))
     for m in circuits(whole):
         for per_prompt in (False, True):
-            for x, y in zip(split.value_and_grad(m, b, per_prompt=per_prompt), whole.value_and_grad(m, b, per_prompt=per_prompt)):
+            for x, y in zip(
+                split.value_and_grad(m, b, per_prompt=per_prompt), whole.value_and_grad(m, b, per_prompt=per_prompt)
+            ):
                 torch.testing.assert_close(x, y)
 
 

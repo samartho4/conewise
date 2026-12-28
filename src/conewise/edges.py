@@ -591,21 +591,28 @@ class EdgeKernel:
         return out if self.logit_cap is None else self.logit_cap * torch.tanh(out / self.logit_cap)
 
     def _row_chunks(self, R: int, NW: int):
-        """Split rows so that one full-precision chunk of ``[rows, NW, d]`` stays in cache."""
-        step = R if self.device.type != "cpu" else max(1, 2**20 // (NW * self.d_model * 4))
+        """Split rows so that one full-precision chunk of ``[rows, NW, d]`` stays in cache, or takes little GPU memory."""
+        step = max(1, 2 ** (20 if self.device.type == "cpu" else 28) // (NW * self.d_model * 4))
         return [slice(i, min(i + step, R)) for i in range(0, R, step)]
+
+    def _half(self, blk: _Block) -> bool:
+        """Whether norms are computed in float16, which has 11 bits: much less memory to move.  bfloat16 has only 8."""
+        return self.lo == torch.float16 and not blk.centered
 
     def _block_in(self, blk: _Block, bb: _BlockBase, delta: Tensor):
         """Input difference ``[R, NW, d]`` -> (inverse norm, mean, output of norm + linear)."""
-        d, (R, NW) = self.d_model, delta.shape[:2]
-        sq = torch.empty(R, NW, dtype=self.dtype, device=delta.device)
-        mu = torch.empty_like(sq) if blk.centered else None
-        two_x = bb.x + bb.x
-        for r in self._row_chunks(R, NW):
-            f = delta[r].to(self.dtype, copy=True)
-            if mu is not None:
-                torch.mean(f, -1, out=mu[r])
-            torch.sum(f.mul_(f + two_x), -1, out=sq[r])
+        d, (R, NW), mu = self.d_model, delta.shape[:2], None
+        if self._half(blk):  # sum of delta * (delta + 2 x), scaled down so that float16 cannot overflow
+            small = delta * 2.0**-4
+            sq = small.add((bb.x * 2.0**-3).to(self.lo)).mul_(small).sum(-1, dtype=self.dtype).mul_(2.0**8)
+        else:
+            sq, two_x = torch.empty(R, NW, dtype=self.dtype, device=delta.device), bb.x + bb.x
+            mu = torch.empty_like(sq) if blk.centered else None
+            for r in self._row_chunks(R, NW):
+                f = delta[r].to(self.dtype, copy=True)
+                if mu is not None:
+                    torch.mean(f, -1, out=mu[r])
+                torch.sum(f.mul_(f + two_x), -1, out=sq[r])
         sq += bb.sq
         if mu is not None:
             mu += bb.mu
@@ -677,15 +684,15 @@ class EdgeKernel:
         room = []
         for p, (place, rows) in enumerate(zip(self.places, self._rows())):
             mine = [b[l] for b in (self.attn, self.mlp) for l in range(lay.n_layers) if self.part[l] == p]
-            free = torch.cuda.mem_get_info(place)[0]
+            free = torch.cuda.mem_get_info(place)[0] - 2**29  # some for what does not grow with the number of tokens
             free += torch.cuda.memory_reserved(place) - torch.cuda.memory_allocated(place)
             before = sum(b.W_in.shape[0] * b.W_in.shape[2] for b in mine)  # numbers per token that go into the cores
             after = sum(b.W_out.shape[0] * b.W_out.shape[1] for b in mine)  # and come out of them
-            targets = sum(b.W_in.shape[0] for b in mine)
+            targets, most = sum(b.W_in.shape[0] for b in mine), max(b.W_in.shape[0] for b in mine)
             if grad:
-                need = low * d * (2 * rows + targets) + 4 * (6 * before + 3 * after + 2 * d * len(mine))
+                need = low * d * (2 * rows + targets + 3 * most) + 4 * (6 * before + 3 * after + 2 * d * len(mine))
             else:
-                need = low * d * rows + 4 * (2 * before + after + d * len(mine))
+                need = low * d * (rows + 4 * most) + 4 * (2 * before + after + d * len(mine))
             room.append(0.85 * free / (need * (1.5 if mine[0].post is not None else 1)))
         return min(room)
 
@@ -778,11 +785,14 @@ class EdgeKernel:
                     y = y.detach()
                     c = (gy * (y - blk.b_in)).sum(-1, keepdim=True).mul_(s * s).div_(-d)  # [R, NW, 1]
                     gd = torch.bmm((gy * s).to(self.lo), blk.W_in.transpose(1, 2))  # [R, NW, d]
-                    for r in self._row_chunks(gd.shape[0], NW):
-                        x = delta[r].to(self.dtype, copy=True).add_(bb.x)
-                        if mu is not None:
-                            x -= mu[r][..., None]
-                        gd[r] = x.mul_(c[r]).add_(gd[r])
+                    if self._half(blk):
+                        gd.addcmul_(delta + bb.x.to(self.lo), c.to(self.lo))
+                    else:
+                        for r in self._row_chunks(gd.shape[0], NW):
+                            x = delta[r].to(self.dtype, copy=True).add_(bb.x)
+                            if mu is not None:
+                                x -= mu[r][..., None]
+                            gd[r] = x.mul_(c[r]).add_(gd[r])
                     G[..., :up, dst] = mix.read_back(M[p][:up, dst].t(), gd, per_prompt)
             if unit != 1:
                 G *= unit
