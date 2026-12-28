@@ -328,12 +328,26 @@ class Circuit:
     def to_dot(self, k: int = 60) -> str:
         """The ``k`` strongest edges as a Graphviz graph."""
         lines = ["digraph circuit {", "  rankdir=BT; node [shape=box, style=rounded];"]
+        lines += [f'  "{a}" -> "{b}"' + (f' [label="{v:+.2f}"];' if self.measured else ";") for a, b, v in self._arrows(k)]
+        return "\n".join([*lines, "}"])
+
+    def _arrows(self, k: int) -> list[tuple[str, str, Optional[float]]]:
+        """The ``k`` strongest edges.  What a head reads as query, key and value becomes one arrow."""
         merged: dict[tuple[str, str], float] = {}
-        for e in self.edges(k):  # the query, key and value of a head become one arrow
+        for e in self.edges(k):
             pair = (e["source"], e["target"].partition("<")[0])
             merged[pair] = merged.get(pair, 0.0) + (e["effect"] or 0.0)
-        lines += [f'  "{a}" -> "{b}"' + (f' [label="{v:+.2f}"];' if self.measured else ";") for (a, b), v in merged.items()]
-        return "\n".join([*lines, "}"])
+        return [(a, b, v if self.measured else None) for (a, b), v in merged.items()]
+
+    def to_svg(self, k: int = 150, colours: Optional[dict] = None) -> str:
+        """The ``k`` strongest edges as a picture, from the input at the bottom to the logits on top."""
+        from .viz import diagram
+
+        title, _, numbers = repr(self).partition("\n")[0].removeprefix("Circuit: ").partition(", ")
+        note = f"The {k} strongest are drawn. " if len(self) > k else ""
+        note += "Red connections help the answer, blue ones work against it." if self.measured else ""
+        return diagram(self.layout.n_layers, self.layout.n_heads, self._arrows(k), title=f"{title}, {numbers}", note=note,
+                       colours=colours)  # fmt: skip
 
     def to_html(self) -> str:
         """A heatmap of :meth:`heads`."""
@@ -346,8 +360,8 @@ class Circuit:
         return heatmap(self.heads().tolist(), range(lay.n_layers), range(lay.n_heads), row_name="layer", column_name="head",
                        title=title)  # fmt: skip
 
-    def _repr_html_(self) -> Optional[str]:
-        return self.to_html() if self.measured else None
+    def _repr_svg_(self) -> str:
+        return self.to_svg()
 
     def __repr__(self) -> str:
         share = len(self) / self.layout.n_edges

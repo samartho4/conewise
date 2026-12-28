@@ -73,7 +73,9 @@ def test_files_of_the_benchmark_are_read_too(m, circuit, tmp_path):
     mib.save_circuits(tmp_path, {0.1: circuit.mask}, circuit.layout, circuit.d_model)
     c = cw.Circuit.load(tmp_path, "0.1_edges.pt")
     assert torch.equal(c.mask, circuit.layout.prune(circuit.mask))
-    assert not c.measured and math.isnan(c.faithfulness) and "not measured yet" in repr(c) and c._repr_html_() is None
+    assert (
+        not c.measured and math.isnan(c.faithfulness) and "not measured yet" in repr(c) and "not measured yet" in c._repr_svg_()
+    )
     assert len(c.edges()) == len(c) and all(e["effect"] is None for e in c.edges()) and "->" in c.to_dot()
     with pytest.raises(ValueError, match="no numbers yet"):
         c.to_html()
