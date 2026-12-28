@@ -144,7 +144,7 @@ class CircuitSearch:
 
     def _gradient(self, b: PairBatch) -> tuple[float, Tensor]:
         """Mean logit difference of the circuit on a batch, and its gradient; in parts if the GPU is too small for all."""
-        parts = [torch.arange(len(b))] if self.k.device.type != "cuda" else self.k.micro_batches(b, grad=True)
+        parts = self.k.micro_batches(b, grad=True) if self.k.split_batches else [torch.arange(len(b))]
         mask = self.state.mask.to(self.k.dtype)
         found = self.k.each(lambda _, p: self.k.value_and_grad(mask, p)[:2], b, parts, grad=True)
         if len(parts) == 1:

@@ -330,6 +330,7 @@ class EdgeKernel:
         self.cache_bytes = 24 * 2**20  # a micro-batch keeps its activation matrix below this size on CPU
         self.gpu_share = 0.85  # and plans with this share of the free memory on a GPU
         self.copy_weights = self.device.type != "cuda"  # compiled circuits keep the weights they use; too much for a GPU
+        self.split_batches = self.device.type == "cuda"  # a training batch may be too large for one pass
         self.joint = self.device.type == "cuda" and attn[0].post is None  # see _inputs; it changes the order of the sums
         self.passes = len(self.places) if self.device.type == "cuda" else 1  # that :meth:`each` runs at the same time
         self._workers: Optional[ThreadPoolExecutor] = None
