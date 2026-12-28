@@ -580,6 +580,7 @@ def test_an_error_that_mentions_memory_is_an_error(box):
 
 
 @can_confine
+@needs("mounts")  # the semaphores of a pool are files in /dev/shm
 def test_memory_that_processes_share_is_counted_once(box):
     """After a fork the children share the pages of their parent, but each is charged for all of them: 100 MB of data and a
     pool of four count as 500.  With the default of 4 GB, 1 GB of activations and a pool of four are stopped."""
@@ -597,6 +598,7 @@ with multiprocessing.get_context("fork").Pool(4) as pool:
 
 
 @can_confine
+@needs("mounts")
 def test_files_in_shared_memory_count_as_memory(box):
     """/dev/shm may hold half as much as the memory limit, and is not counted: 4 GB can become 6."""
     if "/dev/shm" not in box.run("result = [l.split()[4] for l in open('/proc/self/mountinfo') if ' rw' in l]").value:
@@ -745,7 +747,8 @@ def test_a_file_that_setup_mapped_is_not_changed(tmp_path):
 @can_confine
 def test_shared_memory_of_the_setup_does_not_count_against_a_run():
     """Runs get a copy, which is not their doing.  A copy that would take long is refused, with advice."""
-    with WarmSandbox("import mmap\nx = mmap.mmap(-1, 30 << 20)\nx[:] = b'1' * (30 << 20)", Limits(memory_mb=20)) as box:
+    fill = "for i in range(30): x[i << 20 : i + 1 << 20] = b'1' * (1 << 20)"  # in one go, it would leave free memory behind
+    with WarmSandbox(f"import mmap\nx = mmap.mmap(-1, 30 << 20)\n{fill}", Limits(memory_mb=20)) as box:
         assert box.run("import time\ntime.sleep(0.3)\nresult = x[-1]").value == ord("1")
     with pytest.raises(SandboxError, match="shared memory.*ordinary tensors"):
         WarmSandbox(f"import mmap\nx = mmap.mmap(-1, {sandbox.SHARED_MB + 1} << 20)")

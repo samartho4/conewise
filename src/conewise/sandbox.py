@@ -444,13 +444,17 @@ def _own_shared_memory() -> None:
             at = mmap(low, high - low, read_write, private | fixed, fd, offset)
             os.close(fd)
         else:
-            try:
-                content = os.pread(memory, high - low, low)  # where reading it directly could crash, this is an error
-            except OSError:
-                continue  # not ordinary memory after all
-            at = mmap(low, high - low, read_write, shared | anonymous | fixed, -1, 0)
-            if at == low:
-                ctypes.memmove(low, content, len(content))
+            at = low
+            for piece in range(low, high, 1 << 21):  # memory for reading it in one go would count against the run's limit
+                size = min(high - piece, 1 << 21)
+                try:
+                    content = os.pread(memory, size, piece)  # where reading it directly could crash, this is an error
+                except OSError:
+                    break  # not ordinary memory after all
+                if mmap(piece, size, read_write, shared | anonymous | fixed, -1, 0) != piece:
+                    at = None
+                    break
+                ctypes.memmove(piece, content, len(content))
         if at != low:
             raise OSError(ctypes.get_errno(), f"cannot copy shared memory: {name}")
     os.close(memory)
