@@ -156,7 +156,8 @@ def disagreement(a: dict, b: dict) -> tuple:
 # --------------------------------------------------------------------------------------------------
 # The benchmark
 # --------------------------------------------------------------------------------------------------
-def run_workload(workload: str, workers: dict, chosen: dict, inputs: dict, args) -> list:
+def run_workload(workload: str, workers: dict, chosen: dict, inputs: dict, reference: dict, args) -> list:
+    """``reference`` keeps the values of the reference for contenders that run after it."""
     shape = grid_shape(workload, inputs["n_layers"], inputs["n_heads"], inputs["token_length"])
     cells = math.prod(shape)
     same = {"model": inputs["model"], "workload": workload, "grid": shape, "cells": cells}
@@ -198,12 +199,14 @@ def run_workload(workload: str, workers: dict, chosen: dict, inputs: dict, args)
         took = ", ".join(f"{name} {results[name]['rounds'][-1]['sweep_s']:.1f} s" for name in alive)
         say(f"    {f'round {r}' if r else 'warm-up'}: {took}")
 
+    if REFERENCE in grids:
+        reference[workload] = grids[REFERENCE]
     for name, grid in grids.items():
         timed = [x["sweep_s"] for x in results[name]["rounds"] if not x["warm_up"]]
         results[name]["seconds"] = {"median": statistics.median(timed), "min": min(timed), "max": max(timed)}
         results[name]["largest_value"] = max(abs(x) for row in grid.values() for x in row)
-        if name != REFERENCE and REFERENCE in grids:
-            worst, compared = disagreement(grid, grids[REFERENCE])
+        if name != REFERENCE and workload in reference:
+            worst, compared = disagreement(grid, reference[workload])
             ok = worst <= TOLERANCE.get(args.dtype, 0.5)
             results[name]["agreement"] = {"cells_compared": compared, "max_abs_difference": worst, "ok": ok}
     return list(results.values())
@@ -211,7 +214,7 @@ def run_workload(workload: str, workers: dict, chosen: dict, inputs: dict, args)
 
 def prepare(model: str, folder: str, args) -> dict:
     command = [args.python, str(HERE / "prepare.py"), "--model", model, "--out", folder]
-    command += ["--prompts", str(args.prompts), "--counterfactual", args.counterfactual]
+    command += ["--prompts", str(args.prompts), "--counterfactual", args.counterfactual, "--dtype", args.dtype]
     done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode:
         raise SystemExit(f"could not prepare the inputs:\n{done.stderr[-2000:]}")
@@ -220,40 +223,48 @@ def prepare(model: str, folder: str, args) -> dict:
 
 def run_model(model: str, args, report: dict, save) -> None:
     say(model)
-    workers: dict = {}
     with tempfile.TemporaryDirectory(prefix="conewise-sweeps-", dir=args.scratch) as folder:
-        try:
-            inputs = prepare(model, folder, args)
-            report["inputs"][model] = {k: v for k, v in inputs.items() if k not in ("weights", "clean", "corrupt")}
-            about = report["contenders"][model] = {}
-            first = args.workloads[0]
-            shape = grid_shape(first, inputs["n_layers"], inputs["n_heads"], inputs["token_length"])
-            for name in args.contenders:
-                about[name] = {"interpreter": args.interpreter.get(name, args.python)}
-                try:
-                    workers[name] = Worker(name, about[name]["interpreter"], Path(folder) / "inputs.json", args)
-                    about[name] |= workers[name].about
-                except Failed as error:
-                    about[name]["failed"] = str(error)
-                    say(f"  {name} could not start: {last_line(error)}")
-            chosen = {}
-            for name in list(workers):
-                try:
-                    chosen[name] = about[name]["tuning"] = choose_variant(workers[name], first, shape, args)
-                except Failed as error:
-                    about[name]["failed"] = str(error)
-                    say(f"  {name} failed while choosing a variant: {last_line(error)}")
-                    workers.pop(name).stop()
-                    continue
-                per_cell = f", {1e3 * chosen[name]['per_cell_s']:.0f} ms per cell" if chosen[name]["per_cell_s"] else ""
-                say(f"  {name}: {chosen[name]['variant']}{per_cell}")
-            for workload in args.workloads if workers else ():
-                say(f"  {workload}: {WORKLOADS[workload][2]}")
-                report["results"] += run_workload(workload, workers, chosen, inputs, args)
-                save()
-        finally:
-            for worker in workers.values():
-                worker.stop()
+        inputs = prepare(model, folder, args)
+        report["inputs"][model] = {k: v for k, v in inputs.items() if k not in ("weights", "clean", "corrupt")}
+        report["contenders"][model] = {}
+        reference: dict = {}
+        for group in [[name] for name in args.contenders] if args.one_at_a_time else [args.contenders]:
+            run_group(group, model, inputs, folder, reference, args, report, save)
+
+
+def run_group(names: list, model: str, inputs: dict, folder: str, reference: dict, args, report: dict, save) -> None:
+    """Contenders that are in memory together and take turns."""
+    workers: dict = {}
+    about = report["contenders"][model]
+    first = args.workloads[0]
+    shape = grid_shape(first, inputs["n_layers"], inputs["n_heads"], inputs["token_length"])
+    try:
+        for name in names:
+            about[name] = {"interpreter": args.interpreter.get(name, args.python)}
+            try:
+                workers[name] = Worker(name, about[name]["interpreter"], Path(folder) / "inputs.json", args)
+                about[name] |= workers[name].about
+            except Failed as error:
+                about[name]["failed"] = str(error)
+                say(f"  {name} could not start: {last_line(error)}")
+        chosen = {}
+        for name in list(workers):
+            try:
+                chosen[name] = about[name]["tuning"] = choose_variant(workers[name], first, shape, args)
+            except Failed as error:
+                about[name]["failed"] = str(error)
+                say(f"  {name} failed while choosing a variant: {last_line(error)}")
+                workers.pop(name).stop()
+                continue
+            per_cell = f", {1e3 * chosen[name]['per_cell_s']:.0f} ms per cell" if chosen[name]["per_cell_s"] else ""
+            say(f"  {name}: {chosen[name]['variant']}{per_cell}")
+        for workload in args.workloads if workers else ():
+            say(f"  {workload}: {WORKLOADS[workload][2]}")
+            report["results"] += run_workload(workload, workers, chosen, inputs, reference, args)
+            save()
+    finally:
+        for worker in workers.values():
+            worker.stop()
 
 
 def machine(threads: int) -> dict:
@@ -286,11 +297,13 @@ def parse(argv=None):
     add("--counterfactual", default="s2_io_flip_counterfactual", help="column of mib-bench/ioi with the corrupt prompts")
     add("--device", default="cpu", help="cpu (default) or cuda")
     add("--dtype", default="float32", choices=("float32", "bfloat16", "float16"), help="number format of the model")
+    add("--one-at-a-time", action="store_true",
+        help="start a contender only when the one before it is done, for models that fit in memory once")  # fmt: skip
     add("--threads", type=int, default=int(os.environ.get("OMP_NUM_THREADS") or os.cpu_count()),
         help="default: OMP_NUM_THREADS if it is set, else all cores")  # fmt: skip
     add("--python", default=sys.executable, help="interpreter for all contenders")
     add("--interpreter", nargs="*", default=[], metavar="NAME=PATH", help="another interpreter for one contender")
-    add("--scratch", help="folder for temporary float32 weights (default: the system's temporary folder)")
+    add("--scratch", help="folder for a temporary copy of the weights (default: the system's temporary folder)")
     add("--timeout", type=float, default=3600, metavar="S", help="give up on a contender after this long without an answer")
     add("--out", type=Path, default=Path("results.json"))
     add("--smoke", action="store_true", help="a very small run that only checks that everything works")

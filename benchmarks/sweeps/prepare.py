@@ -1,4 +1,4 @@
-"""Write what every contender starts from: the same token ids and the same float32 weights.
+"""Write what every contender starts from: the same token ids and the same weights.
 
 Run by ``run.py`` in a process of its own, before any contender starts.
 """
@@ -49,15 +49,16 @@ def main() -> None:
     ap.add_argument("--model", required=True, help="Hugging Face model id")
     ap.add_argument("--prompts", type=int, required=True)
     ap.add_argument("--counterfactual", required=True)
+    ap.add_argument("--dtype", default="float32", help="number format of the weights")
     ap.add_argument("--out", type=Path, required=True, help="folder for inputs.json and the weights")
     args = ap.parse_args()
 
     tokenizer = AutoTokenizer.from_pretrained(args.model)
     inputs = ioi_pairs(tokenizer, args.counterfactual, args.prompts)
 
-    # A checkpoint already in float32 is memory-mapped on loading, so the workers share one copy of the weights
-    # through the page cache.  Without this each worker would hold a private copy (2 GB for Qwen2.5-0.5B).
-    hf = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.float32)
+    # A checkpoint that is already in the right format is memory-mapped on loading, so the workers share one copy of the
+    # weights through the page cache.  Without this each worker would hold a private copy (2 GB for Qwen2.5-0.5B).
+    hf = AutoModelForCausalLM.from_pretrained(args.model, dtype=getattr(torch, args.dtype))
     hf.save_pretrained(args.out / "weights")
     cfg = hf.config
     inputs |= {

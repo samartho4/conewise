@@ -52,6 +52,8 @@ that happens. Useful options:
 * `--threads N`: the default is `OMP_NUM_THREADS` if it is set, otherwise all cores.
 * `--device cuda`: run on a GPU, where 16, 64 and 256 cells per forward pass are tried. Install a torch that fits the GPU
   instead of the one for CPUs. Every contender keeps its own copy of the model on the GPU.
+* `--one-at-a-time`: start a library only when the one before it is done. For models that fit into the GPU once. A slow spell
+  of the machine can then hit one library and not the others, so look at the spread of the rounds.
 * `--dtype bfloat16`: for models that are used in half precision. Values then differ by up to a few tenths between
   batch sizes, whatever the library, so the table on agreement says less.
 
@@ -137,6 +139,6 @@ and in nnsight one invoke over repeated prompts is as fast as many invokes, with
 ## Files
 
 * `run.py`: command line, order of the runs, time budget, comparison of the values.
-* `worker.py`: one contender in its own process. `prepare.py`: prompts and float32 weights for all of them.
+* `worker.py`: one contender in its own process. `prepare.py`: prompts and weights for all of them.
 * `grids.py`: the sweeps, and which rows are run when time is short. `table.py`: the tables.
 * `contenders/`: one file per library.
