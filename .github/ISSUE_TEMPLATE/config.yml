@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions, and circuits you found
+    url: https://github.com/samartho4/conewise/discussions
+    about: Ask anything, or show what you found. No question is too small.

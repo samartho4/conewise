@@ -1,0 +1,32 @@
+name: Something is wrong
+description: A number that looks wrong, an error, or something that is slower than it should be
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for telling us. A wrong number is the most important report there is.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Code that shows it
+      description: As short as you can. If a number looks wrong, please also run it with `naive=True`, which turns every shortcut off.
+      placeholder: |
+        import conewise as cw
+
+        m = cw.load("openai-community/gpt2")
+        ...
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Your set-up
+      description: What `conewise doctor` prints, and the GPU if there is one.
+      render: text

@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-authors = [{ name = "The conewise contributors" }]
+authors = [{ name = "Samarth Sharma" }]
 keywords = ["interpretability", "mechanistic interpretability", "activation patching", "circuits", "transformers", "mcp"]
 classifiers = [
   "Development Status :: 4 - Beta",
@@ -28,8 +28,11 @@ dev = ["pytest>=8", "ruff>=0.6", "build", "datasets>=2.19", "mcp>=1.9", "tokeniz
 conewise = "conewise.cli:main"
 
 [project.urls]
-Homepage = "https://huggingface.co/samartho4/conewise-mib-circuits"
-Documentation = "https://huggingface.co/samartho4/conewise-mib-circuits/tree/main/code/conewise/docs"
+Homepage = "https://github.com/samartho4/conewise"
+Documentation = "https://github.com/samartho4/conewise/blob/main/docs/guide.md"
+Changelog = "https://github.com/samartho4/conewise/blob/main/CHANGELOG.md"
+Issues = "https://github.com/samartho4/conewise/issues"
+Circuits = "https://huggingface.co/models?other=conewise"
 
 [tool.hatch.version]
 path = "src/conewise/__init__.py"

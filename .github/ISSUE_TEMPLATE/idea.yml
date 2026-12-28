@@ -1,0 +1,17 @@
+name: An idea
+description: Something that conewise should do
+labels: [idea]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you want to find out about a model?
+      description: The question is more useful than the function. Often there is already a way, or a better one.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it look?
+      description: Optional. A few lines of code that you would like to write.
+      render: python

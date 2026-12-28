@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 804 434" width="804" height="434" role="img" aria-label="For twelve pairs of a model and a task, conewise has the better score in 23 of 24 comparisons with the best other public entry. The numbers are in the table below." font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<text x="0" y="16" font-size="16" font-weight="600" text-anchor="start" fill="#1f2328">conewise has the better score in 23 of 24 comparisons</text>
+<circle cx="6" cy="37" r="5" fill="#257de0"/><text x="18" y="41" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">conewise</text>
+<circle cx="98" cy="37" r="5" fill="#b6bdc6"/><text x="110" y="41" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">best other public entry</text>
+<text x="367" y="72" font-size="13" font-weight="600" text-anchor="middle" fill="#1f2328">CMD, distance from the model</text>
+<text x="367" y="88" font-size="12" font-weight="400" text-anchor="middle" fill="#59636e">left is better, log scale</text>
+<text x="670" y="72" font-size="13" font-weight="600" text-anchor="middle" fill="#1f2328">CPR, strength at the task</text>
+<text x="670" y="88" font-size="12" font-weight="400" text-anchor="middle" fill="#59636e">right is better</text>
+<path d="M0 102.5H800" stroke="#d1d9e0"/><text x="0" y="120.5" font-size="13" font-weight="600" text-anchor="start" fill="#1f2328">GPT-2</text>
+<text x="112" y="120.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">IOI</text>
+<path d="M369.5 116H385.2" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="385.2" cy="116" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="395.204" y="120.5" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">0.0087</text>
+<circle cx="369.5" cy="116" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="359.499" y="120.5" font-size="13" font-weight="400" text-anchor="end" fill="#1f2328">0.0049</text>
+<path d="M734.9 116H731.7" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="731.7" cy="116" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="721.664" y="120.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">8.76</text>
+<circle cx="734.9" cy="116" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="744.944" y="120.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">8.96</text>
+<path d="M0 129.5H800" stroke="#d1d9e0"/><text x="0" y="147.5" font-size="13" font-weight="600" text-anchor="start" fill="#1f2328">Qwen2.5-0.5B</text>
+<text x="112" y="147.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">IOI</text>
+<path d="M365.9 143H328.6" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="328.6" cy="143" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="318.633" y="147.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">0.0011</text>
+<circle cx="365.9" cy="143" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="375.926" y="147.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">0.0043</text>
+<path d="M664.8 143H660.5" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="660.5" cy="143" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="650.488" y="147.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">4.42</text>
+<circle cx="664.8" cy="143" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="674.752" y="147.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">4.68</text>
+<text x="112" y="174.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">multiple choice</text>
+<path d="M326.0 170H360.3" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="360.3" cy="170" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="370.295" y="174.5" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">0.0035</text>
+<circle cx="326.0" cy="170" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="316.026" y="174.5" font-size="13" font-weight="400" text-anchor="end" fill="#1f2328">0.0010</text>
+<path d="M713.5 170H711.2" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="711.2" cy="170" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="701.164" y="174.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">7.51</text>
+<circle cx="713.5" cy="170" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="723.46" y="174.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">7.65</text>
+<path d="M0 183.5H800" stroke="#d1d9e0"/><text x="0" y="201.5" font-size="13" font-weight="600" text-anchor="start" fill="#1f2328">Gemma 2 2B</text>
+<text x="112" y="201.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">IOI</text>
+<path d="M337.1 197H365.9" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="365.9" cy="197" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="375.926" y="201.5" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">0.0043</text>
+<circle cx="337.1" cy="197" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="327.117" y="201.5" font-size="13" font-weight="400" text-anchor="end" fill="#1f2328">0.0015</text>
+<path d="M673.9 197H670.0" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="670.0" cy="197" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="660" y="201.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">5.00</text>
+<circle cx="673.9" cy="197" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="683.936" y="201.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">5.24</text>
+<text x="112" y="228.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">multiple choice</text>
+<path d="M338.9 224H346.3" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="346.3" cy="224" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="356.322" y="228.5" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">0.0021</text>
+<circle cx="338.9" cy="224" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="328.883" y="228.5" font-size="13" font-weight="400" text-anchor="end" fill="#1f2328">0.0016</text>
+<path d="M669.3 224H652.5" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="652.5" cy="224" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="642.452" y="228.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">3.93</text>
+<circle cx="669.3" cy="224" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="679.344" y="228.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">4.96</text>
+<text x="112" y="255.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">ARC Easy</text>
+<path d="M343.6 251H373.6" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="373.6" cy="251" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="383.636" y="255.5" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">0.0057</text>
+<circle cx="343.6" cy="251" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="333.584" y="255.5" font-size="13" font-weight="400" text-anchor="end" fill="#1f2328">0.0019</text>
+<path d="M672.3 251H654.3" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="654.3" cy="251" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="644.256" y="255.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">4.04</text>
+<circle cx="672.3" cy="251" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="682.296" y="255.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">5.14</text>
+<path d="M0 264.5H800" stroke="#d1d9e0"/><text x="0" y="282.5" font-size="13" font-weight="600" text-anchor="start" fill="#1f2328">Llama 3.1 8B</text>
+<text x="112" y="282.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">IOI</text>
+<path d="M345.0 278H351.1" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="351.1" cy="278" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="361.091" y="282.5" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">0.0025</text>
+<circle cx="345.0" cy="278" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="334.987" y="282.5" font-size="13" font-weight="400" text-anchor="end" fill="#1f2328">0.0020</text>
+<path d="M739.2 278H706.9" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="706.9" cy="278" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="696.9" y="282.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">7.25</text>
+<circle cx="739.2" cy="278" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="749.208" y="282.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">9.22</text>
+<text x="112" y="309.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">multiple choice</text>
+<path d="M343.6 305H401.4" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="401.4" cy="305" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="411.352" y="309.5" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">0.0157</text>
+<circle cx="343.6" cy="305" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="333.584" y="309.5" font-size="13" font-weight="400" text-anchor="end" fill="#1f2328">0.0019</text>
+<path d="M720.8 305H690.2" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="690.2" cy="305" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="680.172" y="309.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">6.23</text>
+<circle cx="720.8" cy="305" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="730.84" y="309.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">8.10</text>
+<text x="112" y="336.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">addition</text>
+<path d="M319.9 332H331.0" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="331.0" cy="332" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="341.013" y="336.5" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">0.0012</text>
+<circle cx="319.9" cy="332" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="309.922" y="336.5" font-size="13" font-weight="400" text-anchor="end" fill="#1f2328">0.0008</text>
+<path d="M684.4 332H659.8" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="659.8" cy="332" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="649.832" y="336.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">4.38</text>
+<circle cx="684.4" cy="332" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="694.432" y="336.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">5.88</text>
+<text x="112" y="363.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">subtraction</text>
+<path d="M301.0 359H326.0" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="326.0" cy="359" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="336.026" y="363.5" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">0.0010</text>
+<circle cx="301.0" cy="359" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="290.961" y="363.5" font-size="13" font-weight="400" text-anchor="end" fill="#1f2328">0.0004</text>
+<path d="M704.8 359H666.9" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="666.9" cy="359" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="656.884" y="363.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">4.81</text>
+<circle cx="704.8" cy="359" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="714.768" y="363.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">7.12</text>
+<text x="112" y="390.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">ARC Easy</text>
+<path d="M348.8 386H382.9" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="382.9" cy="386" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="392.909" y="390.5" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">0.0080</text>
+<circle cx="348.8" cy="386" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="338.81" y="390.5" font-size="13" font-weight="400" text-anchor="end" fill="#1f2328">0.0023</text>
+<path d="M743.5 386H708.2" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="708.2" cy="386" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="698.212" y="390.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">7.33</text>
+<circle cx="743.5" cy="386" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="753.472" y="390.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">9.48</text>
+<text x="112" y="417.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">ARC Challenge</text>
+<path d="M363.3 413H396.2" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="396.2" cy="413" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="406.19" y="417.5" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">0.0130</text>
+<circle cx="363.3" cy="413" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="353.255" y="417.5" font-size="13" font-weight="400" text-anchor="end" fill="#1f2328">0.0039</text>
+<path d="M738.7 413H716.9" stroke="#b6bdc6" stroke-width="1.5" stroke-opacity=".6"/>
+<circle cx="716.9" cy="413" r="5" fill="#b6bdc6" stroke="#ffffff" stroke-width="1"/>
+<text x="706.904" y="417.5" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">7.86</text>
+<circle cx="738.7" cy="413" r="5" fill="#257de0" stroke="#ffffff" stroke-width="1"/>
+<text x="748.716" y="417.5" font-size="13" font-weight="400" text-anchor="start" fill="#1f2328">9.19</text>
+</svg>

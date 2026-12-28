@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 372" width="860" height="372" role="img" aria-label="A grid of 12 layers and 14 words. After a change at layer 8 and word 9, only the 20 cells above and to the right of it run again. The other 148 are kept from the first run." font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<style>@keyframes on{0%{opacity:0}2%{opacity:1}24%{opacity:1}26%{opacity:0}100%{opacity:0}}.s1 *,.s2 *{opacity:0}.s0 *,.s1 *,.s2 *{animation:on 13.5s linear infinite both}@media (prefers-reduced-motion:reduce){.s0 *,.s1 *,.s2 *{animation:none}}</style>
+<defs><pattern id="g" x="74" y="58" width="56" height="24" patternUnits="userSpaceOnUse"><rect width="52" height="20" rx="4" fill="#262c36"/></pattern></defs>
+<rect x="74" y="14" width="22" height="14" rx="3.5" fill="#f0883e"/>
+<text x="104" y="26" font-size="14" font-weight="400" text-anchor="start" fill="#9198a1">the change</text>
+<rect x="206.0" y="14" width="22" height="14" rx="3.5" fill="#4493f8"/>
+<text x="236" y="26" font-size="14" font-weight="400" text-anchor="start" fill="#9198a1">runs again</text>
+<rect x="338.0" y="14" width="22" height="14" rx="3.5" fill="#262c36"/>
+<text x="368" y="26" font-size="14" font-weight="400" text-anchor="start" fill="#9198a1">kept from the first run</text>
+<rect x="74" y="58" width="780" height="284" fill="url(#g)"/>
+<g class="s0">
+<rect x="578" y="130" width="52" height="20" rx="4" fill="#f0883e" style="animation-delay:0.00s"/>
+<rect x="634" y="130" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.42s"/>
+<rect x="690" y="130" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.49s"/>
+<rect x="746" y="130" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.56s"/>
+<rect x="802" y="130" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.63s"/>
+<rect x="578" y="106" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.42s"/>
+<rect x="634" y="106" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.49s"/>
+<rect x="690" y="106" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.56s"/>
+<rect x="746" y="106" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.63s"/>
+<rect x="802" y="106" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.70s"/>
+<rect x="578" y="82" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.49s"/>
+<rect x="634" y="82" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.56s"/>
+<rect x="690" y="82" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.63s"/>
+<rect x="746" y="82" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.70s"/>
+<rect x="802" y="82" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.77s"/>
+<rect x="578" y="58" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.56s"/>
+<rect x="634" y="58" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.63s"/>
+<rect x="690" y="58" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.70s"/>
+<rect x="746" y="58" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.77s"/>
+<rect x="802" y="58" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:0.84s"/>
+<text x="854" y="26" font-size="15" font-weight="600" text-anchor="end" fill="#f0f6fc" style="animation-delay:0.50s">20 of 168 cells run again: 12%</text>
+</g>
+<g class="s1">
+<rect x="634" y="250" width="52" height="20" rx="4" fill="#f0883e" style="animation-delay:4.50s"/>
+<rect x="690" y="250" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:4.92s"/>
+<rect x="746" y="250" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:4.99s"/>
+<rect x="802" y="250" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.06s"/>
+<rect x="634" y="226" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:4.92s"/>
+<rect x="690" y="226" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:4.99s"/>
+<rect x="746" y="226" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.06s"/>
+<rect x="802" y="226" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.13s"/>
+<rect x="634" y="202" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:4.99s"/>
+<rect x="690" y="202" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.06s"/>
+<rect x="746" y="202" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.13s"/>
+<rect x="802" y="202" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.20s"/>
+<rect x="634" y="178" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.06s"/>
+<rect x="690" y="178" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.13s"/>
+<rect x="746" y="178" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.20s"/>
+<rect x="802" y="178" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.27s"/>
+<rect x="634" y="154" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.13s"/>
+<rect x="690" y="154" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.20s"/>
+<rect x="746" y="154" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.27s"/>
+<rect x="802" y="154" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.34s"/>
+<rect x="634" y="130" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.20s"/>
+<rect x="690" y="130" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.27s"/>
+<rect x="746" y="130" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.34s"/>
+<rect x="802" y="130" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.41s"/>
+<rect x="634" y="106" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.27s"/>
+<rect x="690" y="106" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.34s"/>
+<rect x="746" y="106" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.41s"/>
+<rect x="802" y="106" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.48s"/>
+<rect x="634" y="82" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.34s"/>
+<rect x="690" y="82" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.41s"/>
+<rect x="746" y="82" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.48s"/>
+<rect x="802" y="82" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.55s"/>
+<rect x="634" y="58" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.41s"/>
+<rect x="690" y="58" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.48s"/>
+<rect x="746" y="58" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.55s"/>
+<rect x="802" y="58" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:5.62s"/>
+<text x="854" y="26" font-size="15" font-weight="600" text-anchor="end" fill="#f0f6fc" style="animation-delay:5.00s">36 of 168 cells run again: 21%</text>
+</g>
+<g class="s2">
+<rect x="746" y="82" width="52" height="20" rx="4" fill="#f0883e" style="animation-delay:9.00s"/>
+<rect x="802" y="82" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:9.42s"/>
+<rect x="746" y="58" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:9.42s"/>
+<rect x="802" y="58" width="52" height="20" rx="4" fill="#4493f8" style="animation-delay:9.49s"/>
+<text x="854" y="26" font-size="15" font-weight="600" text-anchor="end" fill="#f0f6fc" style="animation-delay:9.50s">4 of 168 cells run again: 2%</text>
+</g>
+<text x="100" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">When</text>
+<text x="156" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">John</text>
+<text x="212" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">and</text>
+<text x="268" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">Mary</text>
+<text x="324" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">went</text>
+<text x="380" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">to</text>
+<text x="436" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">the</text>
+<text x="492" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">store</text>
+<text x="548" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">,</text>
+<text x="604" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">John</text>
+<text x="660" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">gave</text>
+<text x="716" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">a</text>
+<text x="772" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">drink</text>
+<text x="828" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#f0f6fc">to</text>
+<text x="62" y="73" font-size="13" font-weight="400" text-anchor="end" fill="#9198a1">layer 11</text>
+<text x="62" y="337" font-size="13" font-weight="400" text-anchor="end" fill="#9198a1">layer 0</text>
+</svg>

@@ -1,0 +1,28 @@
+name: A model does not work
+description: conewise refuses a model, warns about it, or is slow with it
+labels: [model]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Name of the model on the Hugging Face Hub
+      placeholder: Qwen/Qwen3-0.6B
+    validations:
+      required: true
+  - type: textarea
+    id: verify
+    attributes:
+      label: What does conewise say?
+      description: The error or the warning, and what `m.verify()` returns. The [compatibility page](https://github.com/samartho4/conewise/blob/main/docs/compatibility.md) lists all types that were tried.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions of conewise, torch and transformers
+      placeholder: conewise 0.3.0, torch 2.16.0, transformers 5.27.1
+  - type: textarea
+    id: why
+    attributes:
+      label: What would you like to do with it?
+      description: Optional. It helps to decide what comes first.

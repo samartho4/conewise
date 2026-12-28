@@ -15,7 +15,10 @@ positions). So an edit at layer `l` and position `p` cannot change
 What it *can* change is its **causal cone**: layers from `l` on, positions from `p` on. Everything else is
 already known from the run without the edit.
 
-![Only the cone is recomputed](cone.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="img/cone-dark.svg">
+  <img alt="A grid of 12 layers and 14 words. After a change at layer 8 and word 9, only the 20 cells above and to the right of it run again." src="img/cone-light.svg">
+</picture>
 
 conewise records one base run: the residual stream entering every layer, the keys and values of every
 layer, and the exact arguments the model passed to each of its layers. To evaluate an edit it calls the

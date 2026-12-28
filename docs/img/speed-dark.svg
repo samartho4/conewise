@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 222" width="760" height="222" role="img" aria-label="Bar chart. conewise 1.3 seconds, nnsight 17.8 seconds, PyTorch hooks, in batches 17.9 seconds, TransformerLens 18.2 seconds, pyvene 18.4 seconds." font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<text x="0" y="16" font-size="16" font-weight="600" text-anchor="start" fill="#f0f6fc">Patching every layer and word of Llama 3.1 8B</text>
+<text x="0" y="37" font-size="13" font-weight="400" text-anchor="start" fill="#9198a1">Seconds for 8 prompts on one NVIDIA L4, each library in its fastest variant</text>
+<text x="178" y="76.5" font-size="14" font-weight="600" text-anchor="end" fill="#f0f6fc">conewise</text>
+<path d="M190 62h32.2a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-32.2z" fill="#4493f8"/>
+<text x="234.174" y="76.5" font-size="14" font-weight="600" text-anchor="start" fill="#f0f6fc">1.3</text>
+<text x="178" y="108.5" font-size="14" font-weight="400" text-anchor="end" fill="#f0f6fc">nnsight</text>
+<path d="M190 94h499.0a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-499.0z" fill="#59636e"/>
+<text x="701.043" y="108.5" font-size="14" font-weight="400" text-anchor="start" fill="#f0f6fc">17.8</text>
+<text x="178" y="140.5" font-size="14" font-weight="400" text-anchor="end" fill="#f0f6fc">PyTorch hooks, in batches</text>
+<path d="M190 126h501.9a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-501.9z" fill="#59636e"/>
+<text x="703.87" y="140.5" font-size="14" font-weight="400" text-anchor="start" fill="#f0f6fc">17.9</text>
+<text x="178" y="172.5" font-size="14" font-weight="400" text-anchor="end" fill="#f0f6fc">TransformerLens</text>
+<path d="M190 158h510.3a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-510.3z" fill="#59636e"/>
+<text x="712.348" y="172.5" font-size="14" font-weight="400" text-anchor="start" fill="#f0f6fc">18.2</text>
+<text x="178" y="204.5" font-size="14" font-weight="400" text-anchor="end" fill="#f0f6fc">pyvene</text>
+<path d="M190 190h516.0a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-516.0z" fill="#59636e"/>
+<text x="718" y="204.5" font-size="14" font-weight="400" text-anchor="start" fill="#f0f6fc">18.4</text>
+</svg>

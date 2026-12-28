@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 372" width="860" height="372" role="img" aria-label="A grid of 12 layers and 14 words. After a change at layer 8 and word 9, only the 20 cells above and to the right of it run again. The other 148 are kept from the first run." font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<defs><pattern id="g" x="74" y="58" width="56" height="24" patternUnits="userSpaceOnUse"><rect width="52" height="20" rx="4" fill="#e8ebef"/></pattern></defs>
+<rect x="74" y="14" width="22" height="14" rx="3.5" fill="#f47230"/>
+<text x="104" y="26" font-size="14" font-weight="400" text-anchor="start" fill="#59636e">the change</text>
+<rect x="206.0" y="14" width="22" height="14" rx="3.5" fill="#257de0"/>
+<text x="236" y="26" font-size="14" font-weight="400" text-anchor="start" fill="#59636e">runs again</text>
+<rect x="338.0" y="14" width="22" height="14" rx="3.5" fill="#e8ebef"/>
+<text x="368" y="26" font-size="14" font-weight="400" text-anchor="start" fill="#59636e">kept from the first run</text>
+<rect x="74" y="58" width="780" height="284" fill="url(#g)"/>
+<g class="s0">
+<rect x="578" y="130" width="52" height="20" rx="4" fill="#f47230"/>
+<rect x="634" y="130" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="690" y="130" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="746" y="130" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="802" y="130" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="578" y="106" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="634" y="106" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="690" y="106" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="746" y="106" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="802" y="106" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="578" y="82" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="634" y="82" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="690" y="82" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="746" y="82" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="802" y="82" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="578" y="58" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="634" y="58" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="690" y="58" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="746" y="58" width="52" height="20" rx="4" fill="#257de0"/>
+<rect x="802" y="58" width="52" height="20" rx="4" fill="#257de0"/>
+<text x="854" y="26" font-size="15" font-weight="600" text-anchor="end" fill="#1f2328">20 of 168 cells run again: 12%</text>
+</g>
+<text x="100" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">When</text>
+<text x="156" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">John</text>
+<text x="212" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">and</text>
+<text x="268" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">Mary</text>
+<text x="324" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">went</text>
+<text x="380" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">to</text>
+<text x="436" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">the</text>
+<text x="492" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">store</text>
+<text x="548" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">,</text>
+<text x="604" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">John</text>
+<text x="660" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">gave</text>
+<text x="716" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">a</text>
+<text x="772" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">drink</text>
+<text x="828" y="360" font-size="13" font-weight="400" text-anchor="middle" fill="#1f2328">to</text>
+<text x="62" y="73" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">layer 11</text>
+<text x="62" y="337" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">layer 0</text>
+</svg>

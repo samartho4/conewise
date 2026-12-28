@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Circuits can be kept, shared and opened: `circuit.save`, `circuit.push_to_hub` and `Circuit.load` with the Hugging Face Hub.
+  `m.measure(circuit, pair)` tests a circuit on other prompts.
+- Notebooks that open in Colab and Kaggle: first steps, capitals in Qwen3 on a free GPU, and an open challenge.
+- Sandbox: if the set-up code had put large tensors into shared memory, a run could be stopped for using too much memory without
+  having used it. Fixed.
+- A [guide](docs/guide.md), and a shorter README with pictures.
+
 ## 0.2.0
 
 - Circuit searches on GPUs, tried with Gemma 2 2B and Llama 3.1 8B. Layers read in groups, the reverse pass computes its
