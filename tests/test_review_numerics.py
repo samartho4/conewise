@@ -785,6 +785,8 @@ def test_a_second_model_is_not_affected_by_interventions_on_the_first():
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float64])
 @pytest.mark.parametrize("family", ["llama", "gemma2"])
 def test_other_precisions(family, dtype):
+    if OLD and family == "gemma2":
+        pytest.skip("before transformers 5.21, its default attention leaves out the limit on attention scores")
     p = Problem(strong(family))
     m = cw.Model(copy.deepcopy(p.model.hf).to(dtype))
     assert m.verify() == "full"
