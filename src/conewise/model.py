@@ -59,6 +59,7 @@ class Model:
         self.d_model = self.engine.layout.d_model
         self._reuse: Optional[str] = None  # decided by verify(): "full", "layers" or "none"
         self._kernel = None  # the copy of the weights that circuit() works with
+        self._kernel_places: list = []  # and the devices it is on
 
     # ---- inputs --------------------------------------------------------------------------------
     @property
@@ -355,22 +356,37 @@ class Model:
             r["effect"] = round(v, 4)
         return sorted(rows, key=lambda r: -abs(r["effect"]))
 
-    def circuit(self, pair: Pair, size: float = 0.01, objective: str = "match", *, steps: Optional[int] = None,
-                seed: int = 0, progress=None) -> "Circuit":  # fmt: skip
+    def circuit(
+        self,
+        pair: Pair,
+        size: float = 0.01,
+        objective: str = "match",
+        *,
+        steps: Optional[int] = None,
+        seed: int = 0,
+        progress=None,
+        device: Union[str, torch.device, Sequence, None] = None,
+    ) -> "Circuit":
         """Find a small set of edges that carries a behaviour.  ``size`` is the share of all edges it may use.
 
         ``pair`` should hold a few dozen prompts or more.  ``objective="match"`` looks for a circuit that has the
         logit difference of the model on every prompt, ``"maximise"`` for the one with the largest.  More
         ``steps`` give better circuits (see :func:`~conewise.circuits.find_circuit`).  ``progress=print`` shows how
-        far it is.  The search works on a copy of the weights, which is kept for the next call.
+        far it is.
+
+        The search works on a copy of the weights, which is kept for the next call.  ``device`` says where: by default
+        where the model is.  A large model can stay in main memory while ``device="cuda"`` has only the copy, in half
+        precision, and ``device=["cuda:0", "cuda:1"]`` splits the copy.
         """
         from .circuits import find_circuit
         from .edges import EdgeKernel, PairBatch, fast_dtype
 
         if pair.metric.name != "logit_diff":
             raise ValueError("circuits are searched for a logit difference; build the pair with an answer and a foil")
-        if self._kernel is None:
-            self._kernel = EdgeKernel.from_hf(self.hf, fast_dtype(self.device))
+        places = [torch.device(d) for d in (device if isinstance(device, (list, tuple)) else [device or self.device])]
+        if self._kernel is None or self._kernel_places != places:
+            self._kernel = None  # frees the memory of the old copy first
+            self._kernel, self._kernel_places = EdgeKernel.from_hf(self.hf, fast_dtype(places[0]), places), places
         prompts = PairBatch(pair.clean.cpu(), pair.corrupt.cpu(), pair.read.cpu(), pair.metric.tokens.cpu())
         return find_circuit(self._kernel, prompts, size, objective, steps, seed, progress)
 

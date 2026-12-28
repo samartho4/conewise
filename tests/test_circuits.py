@@ -131,6 +131,18 @@ def test_the_faithfulness_of_a_circuit_can_be_checked_by_hand(pair):
     assert float((mine - empty) / (full - empty)) == pytest.approx(c.faithfulness, abs=0.02)
 
 
+def test_the_search_can_run_on_other_devices_than_the_model(pair):
+    m, p = pair
+    here = m.circuit(p, 0.1, steps=2)
+    kernel = m._kernel
+    assert torch.equal(m.circuit(p, 0.1, steps=2, device="cpu").mask, here.mask) and m._kernel is kernel  # the same copy
+    split = m.circuit(p, 0.1, steps=2, device=["cpu", "cpu"])
+    assert m._kernel is not kernel and len(m._kernel.places) == 2
+    assert torch.equal(split.mask, here.mask) and split.faithfulness == pytest.approx(here.faithfulness, abs=1e-3)
+    m.circuit(p, 0.1, steps=2)
+    assert len(m._kernel.places) == 1
+
+
 def test_circuit_refuses_what_it_cannot_do(pair):
     m, p = pair
     with pytest.raises(ValueError, match="logit difference"):

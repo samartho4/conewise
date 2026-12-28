@@ -173,8 +173,8 @@ See [Working with an agent](docs/agents.md), including what the sandbox does not
   least when they differ from the first token on.
 - Layers must run one after another. Encoder-decoder models are not supported.
 - Circuit searches also run on GPUs: Gemma 2 2B on one with 16 GB, Llama 3.1 8B on one with 24 GB or on two with
-  16 GB. Everything else was developed and tested on CPUs. That code is device-agnostic, but its speed on GPUs has
-  not been measured or tuned.
+  16 GB. With `m.circuit(pair, device="cuda")` the model itself can stay in main memory. Everything else was developed
+  and tested on CPUs. That code is device-agnostic, but its speed on GPUs has not been measured or tuned.
 - Real weights were tested with GPT-2 and Qwen2.5-0.5B, and the circuit searches also with Gemma 2 2B and Llama 3.1 8B.
   The other model types were tested with small random models. Before its first answer about a model, conewise compares
   itself with full passes on that model.

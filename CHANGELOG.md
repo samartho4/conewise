@@ -6,7 +6,8 @@
   inputs again instead of keeping them, float16 no longer overflows, and two GPUs can share a model.
 - `benchmarks/mib/large.py` has the searches for the two large models. There are now circuits for all twelve pairs of the
   Mechanistic Interpretability Benchmark.
-- `conewise bench` takes `--device cuda`, also with two GPUs, and `--fast` means half precision there.
+- `m.circuit(pair, device="cuda")` searches on a GPU while the model stays in main memory. `conewise bench` takes
+  `--device cuda`, also with two GPUs, and `--fast` means half precision there.
 - The speed benchmark can run on a GPU.
 - A tour of the library as a notebook.
 
