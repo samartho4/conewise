@@ -75,6 +75,15 @@ possible: higher is better.
 | GPT-2, IOI | **0.0049** | 0.0087 (Ray edge exchange) | **8.96** | 8.76 (IterReLin) |
 | Qwen2.5-0.5B, IOI | 0.0043 | **0.0011** (IterReLin, faithful version) | **4.68** | 4.42 (IterReLin) |
 | Qwen2.5-0.5B, multiple choice | **0.0010** | 0.0035 (Response-calibrated matching) | **7.65** | 7.51 (IterReLin) |
+| Gemma 2 2B, IOI | **0.0015** | 0.0043 (Ray edge exchange) | **5.24** | 5.00 (MAttr) |
+| Gemma 2 2B, multiple choice | **0.0016** | 0.0021 (Ray edge exchange) | **4.96** | 3.93 (MAttr) |
+| Gemma 2 2B, ARC Easy | **0.0019** | 0.0057 (Ray edge exchange) | **5.14** | 4.04 (MAttr) |
+| Llama 3.1 8B, IOI | **0.0020** | 0.0025 (Ray edge exchange) | **9.22** | 7.25 (MAttr) |
+| Llama 3.1 8B, multiple choice | **0.0019** | 0.0157 (Ray edge exchange) | **8.10** | 6.23 (MAttr) |
+| Llama 3.1 8B, addition | **0.0008** | 0.0012 (Ray edge exchange) | **5.88** | 4.38 (MAttr) |
+| Llama 3.1 8B, subtraction | **0.0004** | 0.0010 (Ray edge exchange) | **7.12** | 4.81 (MAttr) |
+| Llama 3.1 8B, ARC Easy | **0.0023** | 0.0080 (Ray edge exchange) | **9.48** | 7.33 (MAttr) |
+| Llama 3.1 8B, ARC Challenge | **0.0039** | 0.0130 (Ray edge exchange) | **9.19** | 7.86 (MAttr) |
 <!-- /MIB -->
 
 All were scored with the same code. These are not leaderboard scores: the leaderboard uses a private split.
