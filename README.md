@@ -47,22 +47,21 @@ mover: parts of the circuit that [the paper on this task](https://arxiv.org/abs/
 <!-- RESULTS -->
 ## Results
 
-**Speed.** How many times faster than the fastest other library, for the same activation patching with the same
-answers. Two CPU cores, 8 prompts:
+**Speed.** How many times faster than the fastest other library, for the same activation patching with the same answers:
 
-| | GPT-2, one late change | Qwen2.5-0.5B, one late change | GPT-2, early changes |
-| --- | ---: | ---: | ---: |
-| residual stream, every layer and position | 13x | 16x | 3.8x |
-| MLP outputs, every layer and position | 13x | 16x | 2.9x |
-| attention heads | 4.2x | 4.2x | 1.8x |
+| | GPT-2, CPU | Qwen2.5-0.5B, CPU | GPT-2, GPU | Qwen2.5-0.5B, GPU | Llama 3.1 8B, GPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| residual stream, every layer and position | 13x | 16x | 6.3x | 9.0x | 14x |
+| MLP outputs, every layer and position | 13x | 16x | 5.7x | 8.4x | – |
+| attention heads | 4.2x | 4.2x | 2.8x | 3.3x | 4.3x |
+| attention heads, every position | – | – | 11x | 15x | – |
 
-Compared with plain hooks, TransformerLens 4.5, nnsight 0.8 and pyvene 0.1.8, each in the fastest of several
-variants. How much is saved depends on where the clean and the corrupt prompt differ.
-[All numbers](benchmarks/sweeps/RESULTS.md)
+Measured with 8 prompts on two CPU cores and on one NVIDIA L4, where every layer and position of Llama 3.1 8B takes 1.3
+seconds. A dash means not measured. Compared with plain hooks, TransformerLens 4.5, nnsight 0.8 and pyvene 0.1.8, each in the
+fastest of several variants.
 
-Large models gain on a GPU, too. On one NVIDIA L4, patching the residual stream of Llama 3.1 8B at every layer and position
-of a 15-token prompt takes 0.3 seconds, and patching each of its 1,024 heads 1.2 seconds. With one full pass per change it is
-32 and 68 seconds.
+The clean and the corrupt prompts differ in one late word here, which suits conewise. When they differ from the first name on,
+it is 1.8 to 3.8 times faster with GPT-2 on the CPU. [All numbers](benchmarks/sweeps/RESULTS.md)
 
 **Circuits.** Small parts of a model that carry a behaviour, scored on the public test split of the MIB benchmark. CMD says
 how far circuits are from behaving like the whole model: lower is better. CPR rewards circuits that do the task as strongly as
@@ -177,9 +176,9 @@ See [Working with an agent](docs/agents.md), including what the sandbox does not
 - How much it saves depends on your prompts. It helps most when clean and corrupt prompts differ late, and
   least when they differ from the first token on.
 - Layers must run one after another. Encoder-decoder models are not supported.
-- It also runs on GPUs, but was developed on CPUs and has hardly been tuned for them. Circuit searches need a GPU with
-  16 GB for Gemma 2 2B, and one with 24 GB or two with 16 GB for Llama 3.1 8B. With `m.circuit(pair, device="cuda")` the
-  model itself can stay in main memory.
+- It was developed on CPUs. Activation patching and circuit searches were also tried on GPUs, the other functions were not.
+  Circuit searches need a GPU with 16 GB for Gemma 2 2B, and one with 24 GB or two with 16 GB for Llama 3.1 8B. With
+  `m.circuit(pair, device="cuda")` the model itself can stay in main memory.
 - Real weights were tested with GPT-2, Qwen2.5-0.5B and Llama 3.1 8B, and the circuit searches also with Gemma 2 2B. The
   other model types were tested with small random models. Before its first answer about a model, conewise compares itself
   with full passes on that model.

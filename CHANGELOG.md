@@ -8,7 +8,7 @@
   Mechanistic Interpretability Benchmark.
 - `m.circuit(pair, device="cuda")` searches on a GPU while the model stays in main memory. `conewise bench` takes
   `--device cuda`, also with two GPUs, and `--fast` means half precision there.
-- The speed benchmark can run on a GPU.
+- The speed benchmark can run on a GPU, and has results for GPT-2, Qwen2.5-0.5B and Llama 3.1 8B on one.
 - A tour of the library as a notebook.
 
 ## 0.1.0

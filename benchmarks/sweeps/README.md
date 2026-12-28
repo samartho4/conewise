@@ -20,10 +20,10 @@ records the logit difference between the two candidate names at the last positio
 | `mlp` | the output of one MLP, at one position | layer x position |
 | `z_pos` | the output of one attention head, at one position | layer x head x position |
 
-Models: GPT-2 small and Qwen2.5-0.5B in float32. Prompts: the test split of
+Models: GPT-2 small and Qwen2.5-0.5B in float32, and Llama 3.1 8B in bfloat16 on a GPU. Prompts: the test split of
 [mib-bench/ioi](https://huggingface.co/datasets/mib-bench/ioi), each paired with its
 `s2_io_flip_counterfactual`. The 8 prompts of a sweep are the first ones that have the most common token length
-(15 tokens for both models), so that every library can batch them without padding.
+(15 tokens for all three models), so that every library can batch them without padding.
 
 ## Running it
 
