@@ -98,3 +98,29 @@ def test_circuit_files_round_trip_in_the_official_layout(tmp_path):
     assert d["edges_scores"].shape == d["edges_in_graph"].shape == (lay.n_src, lay.n_dst)
     back = mib.load_circuits(tmp_path / "ioi_gpt2")
     assert all(torch.equal(back[p], circuits[p]) for p in mib.FRACTIONS)
+
+
+@pytest.mark.parametrize("objective", ("match", "maximise"))
+@pytest.mark.parametrize("device", ("cpu", "cpu,cpu"))
+def test_the_bench_command_searches_and_scores(tmp_path, monkeypatch, capsys, objective, device):
+    """With a tiny model in place of the real one, whole and split over two devices."""
+    import copy
+
+    import transformers
+
+    from conewise.cli import main
+
+    model = tiny("llama")
+    b = batch(model.config.vocab_size, n=12, lengths=(9, 8, 7) * 4)
+    monkeypatch.setattr(transformers.AutoModelForCausalLM, "from_pretrained", lambda *a, **k: copy.deepcopy(model))
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **k: None)
+    monkeypatch.setattr(mib, "load_pairs", lambda task, split, tokenizer, limit=None: b)
+    common = ["--model", "llama3", "--task", "ioi", "--device", device, "--json"]
+    out = tmp_path / "circuits"
+    how = ["--objective", objective, "--steps", "2", "--full-precision"]
+    assert main(["bench", "search", *how, "--out", str(out), *common]) == 0
+    assert len(json.loads(capsys.readouterr().out)["files"]) == 9
+    assert main(["bench", "score", str(out), *common]) == 0
+    found = json.loads(capsys.readouterr().out)
+    want = mib.score(EdgeKernel.from_hf(model), mib.load_circuits(out), b)
+    assert found["cpr"] == pytest.approx(want.cpr, abs=1e-4) and found["cmd"] == pytest.approx(want.cmd, abs=1e-4)

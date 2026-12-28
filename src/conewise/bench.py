@@ -2,6 +2,7 @@
 
     conewise bench search --model gpt2 --task ioi --objective maximise --out circuits/ioi_gpt2
     conewise bench score circuits/ioi_gpt2 --model gpt2 --task ioi --split test
+    conewise bench score circuits/ioi_llama3 --model llama3 --task ioi --device cuda --fast
 
 Circuits are written in the benchmark's own file format, so the official evaluator reads them too.
 """
@@ -30,7 +31,7 @@ def _load(args: argparse.Namespace, dtype):
 
     name = mib.MODELS[args.model]
     hf = AutoModelForCausalLM.from_pretrained(name, dtype="auto").eval()
-    kernel = EdgeKernel.from_hf(hf, dtype, args.device)
+    kernel = EdgeKernel.from_hf(hf, dtype, args.device.split(","))
     del hf  # the kernel keeps its own copy of what it needs
     gc.collect()
     return kernel, AutoTokenizer.from_pretrained(name)
@@ -41,7 +42,8 @@ def _score(args: argparse.Namespace) -> Outcome:
 
     from . import mib
 
-    kernel, tokenizer = _load(args, torch.bfloat16 if args.fast else torch.float32)
+    half = torch.bfloat16 if args.device == "cpu" else torch.float16  # processors have no quick float16
+    kernel, tokenizer = _load(args, half if args.fast else torch.float32)
     prompts = mib.load_pairs(args.task, args.split, tokenizer, args.limit)
     s = mib.score(kernel, mib.load_circuits(args.circuits), prompts)
     data = {
@@ -63,7 +65,7 @@ def _search(args: argparse.Namespace) -> Outcome:
     from .edges import fast_dtype
     from .match import MatchConfig, MatchSearch
 
-    kernel, tokenizer = _load(args, torch.float32 if args.full_precision else fast_dtype(args.device))
+    kernel, tokenizer = _load(args, torch.float32 if args.full_precision else fast_dtype(args.device.split(",")[0]))
     train, valid = (mib.load_pairs(args.task, split, tokenizer) for split in ("train", "validation"))
     steps = args.steps or [8 if args.objective == "match" else 200]
     if len(steps) not in (1, len(mib.FRACTIONS)):
@@ -100,7 +102,7 @@ def add_parser(commands: Any) -> None:
         p.set_defaults(func=func)
         p.add_argument("--model", choices=MODELS, required=True)
         p.add_argument("--task", choices=TASKS, required=True)
-        p.add_argument("--device", default="cpu")
+        p.add_argument("--device", default="cpu", help="cpu, cuda, or cuda:0,cuda:1 for a model that is split over two GPUs")
         p.add_argument("--json", action="store_true", help="print machine-readable results")
         return p
 
@@ -111,7 +113,7 @@ def add_parser(commands: Any) -> None:
     p.add_argument(
         "--fast",
         action="store_true",
-        help="bfloat16 matrix products: off by about 0.001, and quicker if the processor has them",
+        help="half precision: off by about 0.001, needs half of the memory, and is quicker if the hardware supports it",
     )
     p = action("search", _search, "search circuits of all nine sizes")
     p.add_argument("--objective", choices=("maximise", "match"), default="match", help="maximise: CPR; match: CMD (default)")
