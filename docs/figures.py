@@ -2,8 +2,8 @@
 
     python docs/figures.py            writes docs/img/*.svg
 
-All numbers come from files in this repository: the tour, the results of the speed benchmark and the table of
-circuits in the README.  Nothing is typed in twice.
+All numbers come from files in this repository: the tour, the results of the speed benchmark, the table of circuits in
+the README, and one circuit in docs/img/circuit.json, measured with ``Model.measure``.  Nothing is typed in twice.
 """
 
 from __future__ import annotations
@@ -12,9 +12,14 @@ import html
 import json
 import math
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from conewise.viz import diagram  # noqa: E402
+
 OUT = ROOT / "docs" / "img"
 FONT = "ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif"
 THEMES = {
@@ -144,6 +149,20 @@ def heatmap(t: dict) -> str:
 
 
 # --------------------------------------------------------------------------------------------------
+# A circuit
+# --------------------------------------------------------------------------------------------------
+def circuit(t: dict) -> str:
+    """The connections of one published circuit, drawn as notebooks show them."""
+    c = json.loads((OUT / "circuit.json").read_text())
+    dark = t["page"] == THEMES["dark"]["page"]
+    colours = {"page": t["page"], "ink": t["ink"], "quiet": t["quiet"], "dot": t["line"], "line": t["line"],
+               "box": t["cell"], "for": "#f85149" if dark else "#cf222e", "against": t["accent"]}  # fmt: skip
+    title = f"{c['edges']} of the 32,491 connections in GPT-2 keep {c['faithfulness']:.0%} of the effect"
+    note = f"On {c['prompts']:,} test prompts. Red connections help the right name, blue ones work against it."
+    return diagram(12, 12, c["arrows"], title=title, note=note, colours=colours)
+
+
+# --------------------------------------------------------------------------------------------------
 # Speed
 # --------------------------------------------------------------------------------------------------
 TOOLS = {"conewise": "conewise", "nnsight": "nnsight", "hf-hooks-batched": "PyTorch hooks, in batches",
@@ -241,6 +260,7 @@ if __name__ == "__main__":
             "cone": cone(t, False),
             "cone-moving": cone(t, True),
             "sweep": heatmap(t),
+            "circuit": circuit(t),
             "speed": speed(t),
             "circuits": circuits(t),
         }

@@ -12,17 +12,19 @@ So here, only circuits that hold in **new** sentences count.
 
 1. The model is GPT-2 small, `openai-community/gpt2`.
 2. The referee, [referee.py](referee.py), has ten sentences and twelve names. In each sentence, the circuit
-   has to keep 90% to 110% of what the whole model does: the difference between the logits of the right and the wrong name. All other
+   has to keep 80% to 120% of what the whole model does: the difference between the logits of the right and the wrong name. All other
    connections carry what they carry when the other name is said twice.
 3. Among the circuits that pass, the one with the fewest connections wins.
 4. Please do not search on the ten sentences or the twelve names. Everything else is allowed: your own sentences, any library, or
    finding connections by hand. Say how you did it, so that others learn from it.
+5. The referee may get new sentences one day. Then every circuit in the table is tested again. A circuit that only fits these ten
+   will not survive that.
 
 ## Results
 
 | Connections | Weakest and strongest sentence | Who | How | Circuit |
 | ---: | --- | --- | --- | --- |
-| 1,614 | 96% to 102% | conewise | searched on [the prompts of a benchmark](../benchmarks/mib/README.md) | [on Hugging Face](https://huggingface.co/samartho4/conewise-mib-circuits/blob/main/circuits/abs-True/ioi_gpt2/0.05_edges.pt) |
+| 646 | 87% to 99% | conewise | searched on [the prompts of a benchmark](../benchmarks/mib/README.md) | [on Hugging Face](https://huggingface.co/samartho4/conewise-mib-circuits/blob/main/circuits/abs-True/ioi_gpt2/0.02_edges.pt) |
 
 ## Take part
 

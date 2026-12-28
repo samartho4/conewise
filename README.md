@@ -31,6 +31,7 @@ change can reach. The answers are those of full runs, up to rounding.
 | --- | --- | --- | --- |
 | **[First steps](examples/tour.ipynb)** | The heads of GPT-2 that keep track of a name, and a circuit that chooses between "is" and "are" | 4 minutes, no GPU | [![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/samartho4/conewise/blob/main/examples/tour.ipynb) [![Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://kaggle.com/kernels/welcome?src=https://github.com/samartho4/conewise/blob/main/examples/tour.ipynb) |
 | **[Where is Paris?](examples/capitals.ipynb)** | Where Qwen3 keeps the capital of France, and whether the same circuit works when you ask in other words | 3 minutes, a free GPU | [![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/samartho4/conewise/blob/main/examples/capitals.ipynb) [![Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://kaggle.com/kernels/welcome?src=https://github.com/samartho4/conewise/blob/main/examples/capitals.ipynb) |
+| **[How few connections?](challenge)** | An open challenge: the smallest circuit of GPT-2 that also works in sentences it was not made for | 3 minutes, a free GPU | [![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/samartho4/conewise/blob/main/challenge/challenge.ipynb) [![Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://kaggle.com/kernels/welcome?src=https://github.com/samartho4/conewise/blob/main/challenge/challenge.ipynb) |
 
 ## Or on your machine
 
@@ -72,6 +73,17 @@ Grid(z: 12 layer x 12 head, 1 prompts)
 ```
 
 [The paper on this task](https://arxiv.org/abs/2211.00593) found these heads by hand.
+
+Heads do not work alone. A circuit is a small set of connections that does the job without the others, and conewise searches for one:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/circuit-dark.svg">
+  <img alt="A circuit of GPT-2 for this question. 64 of 32,491 connections run from the input over 13 attention heads and the first six MLPs to the answer." src="docs/img/circuit-light.svg">
+</picture>
+
+Nobody told the search about the paper. All 13 heads in [this circuit](https://huggingface.co/samartho4/conewise-mib-circuits) are
+among the 26 that the paper describes. In new sentences, a circuit this small loses a part of the effect. How few connections are
+enough for *any* sentence? That is [an open challenge](challenge), and you can take part.
 
 It needs Python 3.10, PyTorch 2.4 and transformers 5, or newer.
 
@@ -198,6 +210,7 @@ conewise is for asking many questions about the same prompts. It does not make a
 
 ## Join in
 
+- **Take the challenge:** [how few connections does GPT-2 need?](challenge)
 - **Ask, or show what you found:** [Discussions](https://github.com/samartho4/conewise/discussions)
 - **A number looks wrong, or your model is refused:** [open an issue](https://github.com/samartho4/conewise/issues/new/choose)
 - **Write code:** start with a [good first issue](https://github.com/samartho4/conewise/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
