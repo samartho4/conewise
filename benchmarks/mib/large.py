@@ -30,7 +30,6 @@ from wider_prompts import wider
 
 from conewise import CircuitSearch, EdgeKernel, MatchConfig, MatchSearch, SearchConfig, mib
 
-MODELS = {"gemma2": "google/gemma-2-2b", "llama3": "meta-llama/Llama-3.1-8B"}
 SHARE = {  # of the time
     "ioi_gemma2": 1.0, "mcqa_gemma2": 1.6, "arc-easy_gemma2": 2.4,
     "ioi_llama3": 1.0, "arithmetic-addition_llama3": 1.1, "arithmetic-subtraction_llama3": 1.1,
@@ -136,7 +135,7 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
 
     model = args.pairs[0].rsplit("_", 1)[1]
-    name = args.model or MODELS[model]
+    name = args.model or mib.MODELS[model]
     hf = AutoModelForCausalLM.from_pretrained(name, dtype="auto").eval()
     devices = args.devices if model == "llama3" else args.devices[0]
     kernel, tokenizer = EdgeKernel.from_hf(hf, getattr(torch, args.dtype), devices), AutoTokenizer.from_pretrained(name)

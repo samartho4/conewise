@@ -2,6 +2,7 @@
 
     python benchmarks/mib/score_submissions.py --model gpt2 --task ioi --out results/ioi_gpt2.json
     python benchmarks/mib/score_submissions.py --model gpt2 --task ioi --only IterReLin --ours circuits/ioi_gpt2
+    python benchmarks/mib/score_submissions.py --model gemma2 --task arc_easy --device cuda --dtype float16
 
 Circuits are downloaded from the repositories that the leaderboard links to.  They come from strangers, so JSON is only
 parsed, and tensors are loaded without running any code.  Every circuit has to respect the edge limit of its size.
@@ -78,20 +79,24 @@ def circuits(folder: Path, layout: EdgeLayout) -> dict[str, dict[float, torch.Te
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", required=True, choices=("gpt2", "qwen2.5"))
+    parser.add_argument("--model", required=True, choices=tuple(mib.MODELS))
     parser.add_argument("--task", required=True, choices=tuple(mib.TASKS))
     parser.add_argument("--split", default="test", choices=("train", "validation", "test"))
     parser.add_argument("--only", nargs="*", help="names of submissions, for example MAttr")
     parser.add_argument("--ours", nargs="*", default=[], metavar="FOLDER", help="folders written by `conewise bench search`")
     parser.add_argument("--limit", type=int, help="use only the first prompts")
+    parser.add_argument("--device", nargs="+", default=["cpu"], help="several devices share the layers of the model")
+    parser.add_argument("--dtype", default="float32", choices=("float32", "float16", "bfloat16"))
     parser.add_argument("--out", type=Path, help="write all numbers to this JSON file")
     args = parser.parse_args()
 
     from huggingface_hub import snapshot_download
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    name, cell = mib.MODELS[args.model], f"{args.task}_{args.model}"
-    kernel = EdgeKernel.from_hf(AutoModelForCausalLM.from_pretrained(name, dtype="auto").eval(), torch.float32)
+    name, cell = mib.MODELS[args.model], f"{args.task.replace('_', '-')}_{args.model}"
+    device = args.device if len(args.device) > 1 else args.device[0]
+    model = AutoModelForCausalLM.from_pretrained(name, dtype="auto").eval()
+    kernel = EdgeKernel.from_hf(model, getattr(torch, args.dtype), device)
     prompts = mib.load_pairs(args.task, args.split, AutoTokenizer.from_pretrained(name), args.limit)
 
     found = {Path(folder).name: mib.load_circuits(folder) for folder in args.ours}
