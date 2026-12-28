@@ -30,6 +30,8 @@ Grid(z: 12 layer x 12 head, 1 prompts)
 Heads 8.10 and 7.3 are S-inhibition heads, 10.7 is a negative name mover, 5.5 an induction head and 9.9 a name
 mover: parts of the circuit that [the paper on this task](https://arxiv.org/abs/2211.00593) worked out by hand.
 
+[The tour](examples/tour.ipynb) is a notebook that goes from here to a first circuit in five minutes. A free CPU is enough.
+
 - **Exact.** It replays your model's own layers, so results match full forward passes up to rounding. It
   checks this on your model before the first sweep.
 - **Fast where it counts.** An edit at layer 8, position 9 cannot change layer 3 or position 2, so those are
