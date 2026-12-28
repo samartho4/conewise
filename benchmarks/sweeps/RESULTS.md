@@ -5,9 +5,10 @@ Three sets of runs, all with prompts from the IOI task:
 - **One late change**, on two CPU cores. Only one name near the end of the prompt is different between the clean and the
   corrupt prompt. That decides how much conewise can skip, and this is close to the best case.
 - **Early changes**, on two CPU cores. All names are different, starting with the first ones. Only for GPT-2.
-- **On a GPU**, one NVIDIA L4, with one late change. The GPU finishes every sweep, so nothing is extrapolated there.
+- **On a GPU**, one NVIDIA L4, with one late change. The largest sweeps are cut short there too, for all but conewise.
 
-The runs on the CPU used `--rounds 3 --budget 10`, which is less than the defaults. Nothing else was running on either machine.
+The runs on the CPU used `--rounds 3 --budget 10`, which is less than the defaults, and those on the GPU `--budget 20`, with
+5 rounds for the small models and 3 for Llama 3.1. Nothing else was running on either machine.
 [README.md](README.md) explains how the benchmark works.
 
 # One late change

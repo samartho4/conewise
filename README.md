@@ -58,8 +58,9 @@ mover: parts of the circuit that [the paper on this task](https://arxiv.org/abs/
 | attention heads, every position | – | – | 11x | 15x | – |
 
 Measured with 8 prompts on two CPU cores and on one NVIDIA L4, where every layer and position of Llama 3.1 8B takes 1.3
-seconds. A dash means not measured. Compared with plain hooks, TransformerLens 4.5, nnsight 0.8 and pyvene 0.1.8, each in the
-fastest of several variants.
+seconds. Compared with plain hooks, TransformerLens 4.5, nnsight 0.8 and pyvene 0.1.8, each in the fastest of several
+variants. conewise ran every sweep to the end. The longest sweeps of the others were timed in part and scaled up. A dash means
+not measured.
 
 The clean and the corrupt prompts differ in one late word here, which suits conewise. When they differ from the first name on,
 it is 1.8 to 3.8 times faster with GPT-2 on the CPU. [All numbers](benchmarks/sweeps/RESULTS.md)
