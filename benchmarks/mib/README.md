@@ -172,7 +172,8 @@ benchmark allows. These tables show how well circuits carry over to new words, n
   model and have circuits for all twelve pairs.
 - **That code is not the official evaluator, but agrees with it.** See below.
 - **Hardware.** GPT-2 and Qwen2.5: two CPU cores with 6 GB of memory. Gemma 2: two NVIDIA T4 GPUs, one search on each. Llama 3.1:
-  two T4 GPUs together for the CPR circuits, and one NVIDIA L4 for the CMD circuits. On the GPUs, searches and scores used float16.
+  two T4 GPUs together. The CMD circuits of IOI and arithmetic come from one NVIDIA L4, as do the two smallest ones of ARC
+  Challenge. On the GPUs, searches and scores used float16.
 
 To repeat it for GPT-2 and the names task:
 

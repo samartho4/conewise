@@ -53,7 +53,7 @@ mover: parts of the circuit that [the paper on this task](https://arxiv.org/abs/
 | | GPT-2, CPU | Qwen2.5-0.5B, CPU | GPT-2, GPU | Qwen2.5-0.5B, GPU | Llama 3.1 8B, GPU |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | residual stream, every layer and position | 13x | 16x | 6.3x | 9.0x | 14x |
-| MLP outputs, every layer and position | 13x | 16x | 5.7x | 8.4x | – |
+| MLP outputs, every layer and position | 13x | 16x | 5.7x | 8.4x | 13x |
 | attention heads | 4.2x | 4.2x | 2.8x | 3.3x | 4.3x |
 | attention heads, every position | – | – | 11x | 15x | – |
 

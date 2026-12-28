@@ -8,7 +8,8 @@ Three sets of runs, all with prompts from the IOI task:
 - **On a GPU**, one NVIDIA L4, with one late change. The largest sweeps are cut short there too, for all but conewise.
 
 The runs on the CPU used `--rounds 3 --budget 10`, which is less than the defaults, and those on the GPU `--budget 20`, with
-5 rounds for the small models and 3 for Llama 3.1. Nothing else was running on either machine.
+5 rounds for the small models and 3 for Llama 3.1. With Llama 3.1, `mlp` was a second run on the same machine, and `mlp` with nnsight
+a third one. Nothing else was running on either machine.
 [README.md](README.md) explains how the benchmark works.
 
 # One late change
@@ -417,34 +418,34 @@ NVIDIA L4, bfloat16.
 Seconds per sweep: median (min to max) over the rounds. `~` marks an extrapolated time: only the share of the
 grid given in brackets was run.
 
-|  | resid (32 x 15) | z (32 x 32) |
-| --- | ---: | ---: |
-| `hf-hooks` | ~38.6 (38.5 to 38.7) [50%] | ~82.1 (82.0 to 82.2) [22%] |
-| `hf-hooks-batched` | 17.9 (17.6 to 18.1) | ~37.9 (37.9 to 38.0) [50%] |
-| `transformer_lens` | 18.2 (18.1 to 18.4) | ~39.1 (39.0 to 40.0) [50%] |
-| `nnsight` | 17.8 (17.7 to 18.2) | ~38.1 (38.0 to 38.2) [50%] |
-| `pyvene` | 18.4 (18.4 to 18.4) | ~38.5 (38.3 to 38.6) [50%] |
-| `conewise` | 1.28 (1.28 to 1.28) | 8.73 (8.68 to 8.76) |
+|  | resid (32 x 15) | z (32 x 32) | mlp (32 x 15) |
+| --- | ---: | ---: | ---: |
+| `hf-hooks` | ~38.6 (38.5 to 38.7) [50%] | ~82.1 (82.0 to 82.2) [22%] | ~38.3 (38.3 to 38.4) [50%] |
+| `hf-hooks-batched` | 17.9 (17.6 to 18.1) | ~37.9 (37.9 to 38.0) [50%] | 17.7 (17.5 to 17.8) |
+| `transformer_lens` | 18.2 (18.1 to 18.4) | ~39.1 (39.0 to 40.0) [50%] | 18.3 (18.3 to 18.4) |
+| `nnsight` | 17.8 (17.7 to 18.2) | ~38.1 (38.0 to 38.2) [50%] | 17.6 (17.5 to 17.7) |
+| `pyvene` | 18.4 (18.4 to 18.4) | ~38.5 (38.3 to 38.6) [50%] | 18.5 (18.5 to 18.6) |
+| `conewise` | 1.28 (1.28 to 1.28) | 8.73 (8.68 to 8.76) | 1.31 (1.31 to 1.32) |
 
 How many times faster conewise is, compared within each round: median (min to max). Below 1x it is slower.
 
-|  | resid (32 x 15) | z (32 x 32) |
-| --- | ---: | ---: |
-| `hf-hooks` | ~30.1x (30.1 to 30.2) | ~9.4x (9.4 to 9.4) |
-| `hf-hooks-batched` | 14.0x (13.8 to 14.1) | ~4.3x (4.3 to 4.4) |
-| `transformer_lens` | 14.2x (14.2 to 14.4) | ~4.5x (4.5 to 4.6) |
-| `nnsight` | 13.9x (13.8 to 14.2) | ~4.4x (4.3 to 4.4) |
-| `pyvene` | 14.4x (14.3 to 14.4) | ~4.4x (4.4 to 4.4) |
+|  | resid (32 x 15) | z (32 x 32) | mlp (32 x 15) |
+| --- | ---: | ---: | ---: |
+| `hf-hooks` | ~30.1x (30.1 to 30.2) | ~9.4x (9.4 to 9.4) | ~29.1x (29.1 to 29.2) |
+| `hf-hooks-batched` | 14.0x (13.8 to 14.1) | ~4.3x (4.3 to 4.4) | 13.4x (13.3 to 13.5) |
+| `transformer_lens` | 14.2x (14.2 to 14.4) | ~4.5x (4.5 to 4.6) | 13.9x (13.8 to 14.0) |
+| `nnsight` | 13.9x (13.8 to 14.2) | ~4.4x (4.3 to 4.4) | 13.3x (13.3 to 13.5) |
+| `pyvene` | 14.4x (14.3 to 14.4) | ~4.4x (4.4 to 4.4) | 14.1x (14.0 to 14.2) |
 
 Largest absolute difference from `hf-hooks` in the logit difference, over the cells that both ran:
 
-|  | resid (32 x 15) | z (32 x 32) |
-| --- | ---: | ---: |
-| `hf-hooks-batched` | 2e-01 (240 cells) | 2e-01 (224 cells) |
-| `transformer_lens` | 2e-01 (240 cells) | 2e-01 (224 cells) |
-| `nnsight` | 2e-01 (240 cells) | 2e-01 (224 cells) |
-| `pyvene` | 2e-01 (240 cells) | 2e-01 (224 cells) |
-| `conewise` | 2e-01 (240 cells) | 2e-01 (224 cells) |
+|  | resid (32 x 15) | z (32 x 32) | mlp (32 x 15) |
+| --- | ---: | ---: | ---: |
+| `hf-hooks-batched` | 2e-01 (240 cells) | 2e-01 (224 cells) | 2e-01 (240 cells) |
+| `transformer_lens` | 2e-01 (240 cells) | 2e-01 (224 cells) | 3e-01 (240 cells) |
+| `nnsight` | 2e-01 (240 cells) | 2e-01 (224 cells) | n/a |
+| `pyvene` | 2e-01 (240 cells) | 2e-01 (224 cells) | 2e-01 (240 cells) |
+| `conewise` | 2e-01 (240 cells) | 2e-01 (224 cells) | 2e-01 (240 cells) |
 
 What conewise leaves out on these prompts (counted, not timed). The other contenders compute all of it:
 
@@ -452,6 +453,7 @@ What conewise leaves out on these prompts (counted, not timed). The other conten
 | --- | ---: | ---: |
 | resid | 63% | 5.3% |
 | z | 0% | 19.8% |
+| mlp | 63% | 5.5% |
 
 Versions, time to wrap the loaded model (once per model, not part of the sweep times above; for conewise this includes
 `m.verify()`), and the most memory a sweep needed on top of the loaded model:

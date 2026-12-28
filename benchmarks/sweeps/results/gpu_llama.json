@@ -32,7 +32,8 @@
   ],
   "workloads": [
    "resid",
-   "z"
+   "z",
+   "mlp"
   ],
   "contenders": [
    "hf-hooks",
@@ -498,6 +499,81 @@
   },
   {
    "model": "NousResearch/Meta-Llama-3.1-8B",
+   "workload": "mlp",
+   "grid": [
+    32,
+    15
+   ],
+   "cells": 480,
+   "contender": "hf-hooks",
+   "variant": "one forward pass per cell",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 0,
+     "cells_run": 240,
+     "sweep_s": 38.231099593998806,
+     "wall_s": 19.155223498999476,
+     "fixed_s": 0.07934740400014562,
+     "cpu_s": 19.160868000000004,
+     "major_faults": 0,
+     "load_average": 2.38330078125
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 240,
+     "sweep_s": 38.25942630999998,
+     "wall_s": 19.169461523999416,
+     "fixed_s": 0.07949673799885204,
+     "cpu_s": 19.174803999999988,
+     "major_faults": 0,
+     "load_average": 2.39111328125
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 240,
+     "sweep_s": 38.335756286000105,
+     "wall_s": 19.207676512000035,
+     "fixed_s": 0.07959673799996381,
+     "cpu_s": 19.213562999999986,
+     "major_faults": 0,
+     "load_average": 2.08251953125
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 240,
+     "sweep_s": 38.40648077500191,
+     "wall_s": 19.242969103001087,
+     "fixed_s": 0.07945743100026448,
+     "cpu_s": 19.24672499999999,
+     "major_faults": 0,
+     "load_average": 1.8544921875
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 935.30859375,
+    "sweep_extra": 45.875,
+    "peak_rss": 1411.41796875
+   },
+   "cells_run": 240,
+   "extrapolated": true,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 38.335756286000105,
+    "min": 38.25942630999998,
+    "max": 38.40648077500191
+   },
+   "largest_value": 10.25
+  },
+  {
+   "model": "NousResearch/Meta-Llama-3.1-8B",
    "workload": "resid",
    "grid": [
     32,
@@ -652,6 +728,86 @@
    "largest_value": 6.6875,
    "agreement": {
     "cells_compared": 224,
+    "max_abs_difference": 0.25,
+    "ok": true
+   }
+  },
+  {
+   "model": "NousResearch/Meta-Llama-3.1-8B",
+   "workload": "mlp",
+   "grid": [
+    32,
+    15
+   ],
+   "cells": 480,
+   "contender": "hf-hooks-batched",
+   "variant": "16 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 17.393200896000053,
+     "wall_s": 17.393200896000053,
+     "fixed_s": 0.07966659399971832,
+     "cpu_s": 17.397735,
+     "major_faults": 0,
+     "load_average": 1.53271484375
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 17.53768415599916,
+     "wall_s": 17.53768415599916,
+     "fixed_s": 0.07966018200022518,
+     "cpu_s": 17.543614999999996,
+     "major_faults": 0,
+     "load_average": 1.4140625
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 17.660267142999146,
+     "wall_s": 17.660267142999146,
+     "fixed_s": 0.07963441900028556,
+     "cpu_s": 17.667031,
+     "major_faults": 0,
+     "load_average": 1.4267578125
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 17.781363830999908,
+     "wall_s": 17.781363830999908,
+     "fixed_s": 0.07954679099930217,
+     "cpu_s": 17.787937999999997,
+     "major_faults": 0,
+     "load_average": 1.33154296875
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 935.98828125,
+    "sweep_extra": 249.537109375,
+    "peak_rss": 1370.98828125
+   },
+   "cells_run": 480,
+   "extrapolated": false,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 17.660267142999146,
+    "min": 17.53768415599916,
+    "max": 17.781363830999908
+   },
+   "largest_value": 10.3125,
+   "agreement": {
+    "cells_compared": 240,
     "max_abs_difference": 0.25,
     "ok": true
    }
@@ -818,6 +974,86 @@
   },
   {
    "model": "NousResearch/Meta-Llama-3.1-8B",
+   "workload": "mlp",
+   "grid": [
+    32,
+    15
+   ],
+   "cells": 480,
+   "contender": "transformer_lens",
+   "variant": "run_with_hooks, 16 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 18.869825253999807,
+     "wall_s": 18.869825253999807,
+     "fixed_s": 0.08713015399916912,
+     "cpu_s": 18.875550999999994,
+     "major_faults": 0,
+     "load_average": 1.2021484375
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 18.352215177999824,
+     "wall_s": 18.352215177999824,
+     "fixed_s": 0.08604683100020338,
+     "cpu_s": 18.358074000000002,
+     "major_faults": 0,
+     "load_average": 1.224609375
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 18.269029831999433,
+     "wall_s": 18.269029831999433,
+     "fixed_s": 0.08576688200082572,
+     "cpu_s": 18.275142999999996,
+     "major_faults": 0,
+     "load_average": 1.30810546875
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 18.26129223800126,
+     "wall_s": 18.26129223800126,
+     "fixed_s": 0.08577755900114425,
+     "cpu_s": 18.267161999999992,
+     "major_faults": 0,
+     "load_average": 1.3076171875
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 1087.0390625,
+    "sweep_extra": 282.14697265625,
+    "peak_rss": 1566.046875
+   },
+   "cells_run": 480,
+   "extrapolated": false,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 18.269029831999433,
+    "min": 18.26129223800126,
+    "max": 18.352215177999824
+   },
+   "largest_value": 10.25,
+   "agreement": {
+    "cells_compared": 240,
+    "max_abs_difference": 0.3125,
+    "ok": true
+   }
+  },
+  {
+   "model": "NousResearch/Meta-Llama-3.1-8B",
    "workload": "resid",
    "grid": [
     32,
@@ -978,6 +1214,81 @@
   },
   {
    "model": "NousResearch/Meta-Llama-3.1-8B",
+   "workload": "mlp",
+   "grid": [
+    32,
+    15
+   ],
+   "cells": 480,
+   "contender": "nnsight",
+   "variant": "16 invokes per trace",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 17.39761004399952,
+     "wall_s": 17.39761004399952,
+     "fixed_s": 0.08016344200041203,
+     "cpu_s": 17.403402999999997,
+     "major_faults": 0,
+     "load_average": 2.7783203125
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 17.5269728459989,
+     "wall_s": 17.5269728459989,
+     "fixed_s": 0.08018579599956865,
+     "cpu_s": 17.53281699999999,
+     "major_faults": 0,
+     "load_average": 2.34619140625
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 17.609123278998595,
+     "wall_s": 17.609123278998595,
+     "fixed_s": 0.08019243899980211,
+     "cpu_s": 17.61479999999999,
+     "major_faults": 0,
+     "load_average": 2.04736328125
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 17.730164128999604,
+     "wall_s": 17.730164128999604,
+     "fixed_s": 0.08027276800021355,
+     "cpu_s": 17.73564899999999,
+     "major_faults": 0,
+     "load_average": 1.8974609375
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 964.453125,
+    "sweep_extra": 249.76416015625,
+    "peak_rss": 1452.6484375
+   },
+   "cells_run": 480,
+   "extrapolated": false,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 17.609123278998595,
+    "min": 17.5269728459989,
+    "max": 17.730164128999604
+   },
+   "largest_value": 10.3125
+  },
+  {
+   "model": "NousResearch/Meta-Llama-3.1-8B",
    "workload": "resid",
    "grid": [
     32,
@@ -1132,6 +1443,86 @@
    "largest_value": 6.6875,
    "agreement": {
     "cells_compared": 224,
+    "max_abs_difference": 0.25,
+    "ok": true
+   }
+  },
+  {
+   "model": "NousResearch/Meta-Llama-3.1-8B",
+   "workload": "mlp",
+   "grid": [
+    32,
+    15
+   ],
+   "cells": 480,
+   "contender": "pyvene",
+   "variant": "recorded source, 64 cells per forward pass",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 18.639015391998328,
+     "wall_s": 18.639015391998328,
+     "fixed_s": 0.11146706499857828,
+     "cpu_s": 18.644099000000008,
+     "major_faults": 0,
+     "load_average": 1.328125
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 18.61506540100163,
+     "wall_s": 18.61506540100163,
+     "fixed_s": 0.10778098900118493,
+     "cpu_s": 18.621273,
+     "major_faults": 0,
+     "load_average": 1.302734375
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 18.531284032998883,
+     "wall_s": 18.531284032998883,
+     "fixed_s": 0.10953700499885599,
+     "cpu_s": 18.537236000000007,
+     "major_faults": 0,
+     "load_average": 1.513671875
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 18.470655915998577,
+     "wall_s": 18.470655915998577,
+     "fixed_s": 0.10921709699869098,
+     "cpu_s": 18.476888999999986,
+     "major_faults": 0,
+     "load_average": 1.36669921875
+    }
+   ],
+   "memory_mb": {
+    "idle_private": 1006.359375,
+    "sweep_extra": 268.16357421875,
+    "peak_rss": 1495.90234375
+   },
+   "cells_run": 480,
+   "extrapolated": false,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 18.531284032998883,
+    "min": 18.470655915998577,
+    "max": 18.61506540100163
+   },
+   "largest_value": 10.3125,
+   "agreement": {
+    "cells_compared": 240,
     "max_abs_difference": 0.25,
     "ok": true
    }
@@ -1311,7 +1702,96 @@
     "max_abs_difference": 0.1875,
     "ok": true
    }
+  },
+  {
+   "model": "NousResearch/Meta-Llama-3.1-8B",
+   "workload": "mlp",
+   "grid": [
+    32,
+    15
+   ],
+   "cells": 480,
+   "contender": "conewise",
+   "variant": "m.patch",
+   "rounds": [
+    {
+     "round": 0,
+     "warm_up": true,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 1.3208837820002373,
+     "wall_s": 1.3208837820002373,
+     "fixed_s": 0.0,
+     "cpu_s": 1.306613999999997,
+     "major_faults": 13,
+     "load_average": 1.439453125
+    },
+    {
+     "round": 1,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 1.3142641310005274,
+     "wall_s": 1.3142641310005274,
+     "fixed_s": 0.0,
+     "cpu_s": 1.314716999999999,
+     "major_faults": 0,
+     "load_average": 1.439453125
+    },
+    {
+     "round": 2,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 1.319201066999085,
+     "wall_s": 1.319201066999085,
+     "fixed_s": 0.0,
+     "cpu_s": 1.319783999999998,
+     "major_faults": 0,
+     "load_average": 1.439453125
+    },
+    {
+     "round": 3,
+     "warm_up": false,
+     "turn": 0,
+     "cells_run": 480,
+     "sweep_s": 1.3137051060002705,
+     "wall_s": 1.3137051060002705,
+     "fixed_s": 0.0,
+     "cpu_s": 1.3141520000000027,
+     "major_faults": 0,
+     "load_average": 1.40380859375
+    }
+   ],
+   "plan": {
+    "n_cells": 480,
+    "n_examples": 8,
+    "no_op": 2368,
+    "dead": 38,
+    "naive_work": 1843200,
+    "work": 102254
+   },
+   "memory_mb": {
+    "idle_private": 1085.44921875,
+    "sweep_extra": 498.8515625,
+    "peak_rss": 1591.625
+   },
+   "cells_run": 480,
+   "extrapolated": false,
+   "change_between_rounds": 0.0,
+   "seconds": {
+    "median": 1.3142641310005274,
+    "min": 1.3137051060002705,
+    "max": 1.319201066999085
+   },
+   "largest_value": 10.21875,
+   "agreement": {
+    "cells_compared": 240,
+    "max_abs_difference": 0.15625,
+    "ok": true
+   }
   }
  ],
- "minutes": 18.4
+ "minutes": 31.9,
+ "note": "Three runs on the same machine: resid and z; mlp; mlp with nnsight, which had not started in the second run because of a wrong version of IPython."
 }
