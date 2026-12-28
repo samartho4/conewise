@@ -429,6 +429,10 @@ the same prompts:
 | Gemma 2 2B, ARC Easy, for CMD | first 10 | 0.0073 | 0.0093 | 0.006 |
 | Gemma 2 2B, ARC Easy, for CPR | first 10 | 5.6905 | 5.6929 | 0.019 |
 | Llama 3.1 8B, IOI, for CMD | first 20 | 0.0037 | 0.0035 | 0.001 |
+| Llama 3.1 8B, multiple choice, for CMD | first 3 | 0.0046 | 0.0033 | 0.008 |
+| Llama 3.1 8B, multiple choice, for CPR | first 3 | 8.3315 | 8.3196 | 0.031 |
+| Llama 3.1 8B, subtraction, for CMD | first 5 | 0.0019 | 0.0019 | 0.004 |
+| Llama 3.1 8B, subtraction, for CPR | first 5 | 6.5133 | 6.5253 | 0.028 |
 
 The files were loaded with `Graph.from_pt`, exactly as they are published. For GPT-2 and Qwen2.5, both ran in float32. For Gemma 2
 and Llama 3.1, the official code ran in bfloat16, as on the leaderboard, and conewise in float16. Rounding explains the larger
