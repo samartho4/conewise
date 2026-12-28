@@ -85,6 +85,9 @@ def sweep(run, work, measure_memory: bool, gpu: bool) -> dict:
         if gpu:
             extra = (torch.cuda.max_memory_allocated() - on_gpu) / 2**20
         answer["memory_mb"] = {"idle_private": idle["RssAnon"], "sweep_extra": max(0, extra), "peak_rss": now["VmHWM"]}
+    if gpu:  # the others need the memory while this one sleeps
+        del values
+        torch.cuda.empty_cache()
     return answer
 
 

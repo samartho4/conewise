@@ -122,7 +122,10 @@ def seconds_for_all(answer: dict, cells_run: int, cells: int) -> float:
 
 
 def choose_variant(worker: Worker, workload: str, shape: tuple, args) -> dict:
-    """Time every variant on a few cells, twice and in turns, and keep the one with the lowest time per cell."""
+    """Time every variant on a few cells, twice and in turns, and keep the one with the lowest time per cell.
+
+    A variant that needs more memory than there is drops out.
+    """
     variants = worker.variants()
     if worker.about["always_full"]:
         return {"variant": variants[0], "per_cell_s": 0.0, "fixed_s": 0.0, "tried_s_per_cell": {}}
@@ -131,11 +134,17 @@ def choose_variant(worker: Worker, workload: str, shape: tuple, args) -> dict:
     times: dict = {v: [] for v in variants}
     fixed = []
     for _ in range(1 if args.smoke else 2):
-        for v in variants:
-            answer = worker.sweep(v, Work(workload, shape, rows, limit=cells))
+        for v in list(times):
+            try:
+                answer = worker.sweep(v, Work(workload, shape, rows, limit=cells))
+            except Failed as error:
+                if "out of memory" not in str(error).lower() or len(times) == 1:
+                    raise
+                del times[v]
+                continue
             times[v].append((answer["wall_s"] - answer["fixed_s"]) / cells)
             fixed.append(answer["fixed_s"])
-    best = min(variants, key=lambda v: min(times[v]))
+    best = min(times, key=lambda v: min(times[v]))
     return {"variant": best, "per_cell_s": min(times[best]), "fixed_s": min(fixed), "tried_s_per_cell": times}
 
 
