@@ -210,15 +210,23 @@ the same prompts:
 | Qwen2.5-0.5B, IOI, for CPR | first 20 | 4.8200 | 4.8200 | 0.000003 |
 | Qwen2.5-0.5B, multiple choice, for CMD | first 10 | 0.0029 | 0.0029 | 0.000001 |
 | Qwen2.5-0.5B, multiple choice, for CPR | first 10 | 7.6023 | 7.6023 | 0.000007 |
+| Gemma 2 2B, IOI, for CMD | first 40 | 0.0070 | 0.0061 | 0.003 |
+| Gemma 2 2B, IOI, for CPR | first 40 | 5.1173 | 5.1089 | 0.014 |
+| Gemma 2 2B, multiple choice, for CMD | all 50 | 0.0012 | 0.0016 | 0.003 |
+| Gemma 2 2B, multiple choice, for CPR | all 50 | 4.9487 | 4.9564 | 0.021 |
+| Gemma 2 2B, ARC Easy, for CMD | first 10 | 0.0073 | 0.0093 | 0.006 |
+| Gemma 2 2B, ARC Easy, for CPR | first 10 | 5.6905 | 5.6929 | 0.019 |
+| Llama 3.1 8B, IOI, for CMD | first 20 | 0.0037 | 0.0035 | 0.001 |
 
-The files were loaded with `Graph.from_pt`, exactly as they are published, and scored in float32.
+The files were loaded with `Graph.from_pt`, exactly as they are published. For GPT-2 and Qwen2.5, both ran in float32. For Gemma 2
+and Llama 3.1, the official code ran in bfloat16, as on the leaderboard, and conewise in float16. Rounding explains the larger
+differences there: on a small Gemma 2 with random weights and equal precision, the two agree to about 0.0000001.
 <!-- /OFFICIAL -->
 
 The kernel also gives the scores that IterReLin published for its own circuits: 8.756 on GPT-2 and 7.515 on multiple choice. On
 Qwen2.5-0.5B with the names task it gives 4.416, where 4.410 was published. That column was scored with bfloat16 matrix products
 to save time, for all methods alike.
 
-For Gemma 2, the two were compared on a small model with random weights. They agree to about 0.0000001.
-
-The official evaluator was run with one change that does not affect its results: a product that TransformerLens computes in a
-slow way was replaced by the same product as an einsum.
+The official evaluator was run with two changes that do not affect its results. A product that TransformerLens computes in a
+slow way was replaced by the same product as an einsum. And Llama 3.1 was loaded without folding the layer norms into the
+weights, because there was no room for a second copy.
