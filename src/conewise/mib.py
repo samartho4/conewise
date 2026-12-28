@@ -22,6 +22,7 @@ import torch
 from torch import Tensor
 
 from .edges import EdgeKernel, EdgeLayout, PairBatch
+from .share import edge_file
 
 FRACTIONS = (0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5)
 
@@ -190,17 +191,11 @@ def save_circuits(folder: Union[str, Path], circuits: Mapping[float, Tensor], la
     """Write one ``<fraction>_edges.pt`` per size, readable by ``eap.graph.Graph.from_pt``."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    cfg = {"n_layers": layout.n_layers, "n_heads": layout.n_heads, "parallel_attn_mlp": layout.parallel, "d_model": d_model}
     out = []
     for p, m in sorted(circuits.items()):
         m = layout.prune(m)
-        nodes = m.any(1)
-        nodes[0] = True
         path = folder / f"{p}_edges.pt"
-        torch.save(
-            {"cfg": cfg, "src_nodes": layout.src_names, "dst_nodes": layout.dst_names, "edges_scores": m.float(),
-             "edges_in_graph": m, "nodes_in_graph": nodes}, path,
-        )  # fmt: skip
+        torch.save(edge_file(m, m, layout, d_model), path)
         out.append(path)
     return out
 

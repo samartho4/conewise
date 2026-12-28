@@ -32,7 +32,7 @@ from torch import Tensor
 from .edges import EdgeKernel, EdgeLayout, PairBatch
 from .mib import FRACTIONS, budget
 
-__all__ = ["Circuit", "CircuitSearch", "SearchConfig", "attribute_edges", "find_circuit", "top_edges"]
+__all__ = ["Circuit", "CircuitSearch", "SearchConfig", "attribute_edges", "find_circuit", "measure_circuit", "top_edges"]
 
 
 def top_edges(scores: Tensor, n: int, real: Tensor) -> Tensor:
@@ -292,19 +292,31 @@ class Circuit:
     effect: Tensor  # [sources, destinations] estimated loss of logit difference when only that edge is cut
     layout: EdgeLayout
     faithfulness: float
-    prompts: int  # how many prompts ``faithfulness`` was measured on
-    held_out: bool  # whether the search did not learn from those prompts
+    prompts: int  # how many prompts ``faithfulness`` was measured on, 0 if it was not measured
+    held_out: Optional[bool]  # whether the search did not learn from those prompts, ``None`` if that is not known
+    model: str = ""  # name on the Hugging Face Hub
+    d_model: int = 0
+    examples: list = field(default_factory=list)  # a few of the prompts: clean, corrupt, answer, foil
 
     def __len__(self) -> int:
         return int(self.mask.sum())
 
+    @property
+    def measured(self) -> bool:
+        """Circuits from a file may come without numbers.  ``Model.measure`` adds them."""
+        return self.prompts > 0
+
     def edges(self, k: Optional[int] = None) -> list[dict]:
         """Edges as ``{"source", "target", "effect"}``, the ones that matter most first."""
         src, dst = self.mask.nonzero(as_tuple=True)
-        order = self.effect[src, dst].abs().argsort(descending=True)[:k]
+        order = self.effect[src, dst].abs().argsort(descending=True, stable=True)[:k]
         names = self.layout.src_names, self.layout.dst_names
         return [
-            {"source": names[0][s], "target": names[1][d], "effect": round(float(self.effect[s, d]), 4)}
+            {
+                "source": names[0][s],
+                "target": names[1][d],
+                "effect": round(float(self.effect[s, d]), 4) if self.measured else None,
+            }
             for s, d in zip(src[order].tolist(), dst[order].tolist())
         ]
 
@@ -319,8 +331,8 @@ class Circuit:
         merged: dict[tuple[str, str], float] = {}
         for e in self.edges(k):  # the query, key and value of a head become one arrow
             pair = (e["source"], e["target"].partition("<")[0])
-            merged[pair] = merged.get(pair, 0.0) + e["effect"]
-        lines += [f'  "{a}" -> "{b}" [label="{v:+.2f}"];' for (a, b), v in merged.items()]
+            merged[pair] = merged.get(pair, 0.0) + (e["effect"] or 0.0)
+        lines += [f'  "{a}" -> "{b}"' + (f' [label="{v:+.2f}"];' if self.measured else ";") for (a, b), v in merged.items()]
         return "\n".join([*lines, "}"])
 
     def to_html(self) -> str:
@@ -328,18 +340,55 @@ class Circuit:
         from .viz import heatmap
 
         lay = self.layout
+        if not self.measured:
+            raise ValueError("this circuit has no numbers yet: circuit = m.measure(circuit, pair)")
         title = f"{len(self):,} edges, faithfulness {self.faithfulness:.2f}: effect of the edges that leave each head"
         return heatmap(self.heads().tolist(), range(lay.n_layers), range(lay.n_heads), row_name="layer", column_name="head",
                        title=title)  # fmt: skip
 
-    _repr_html_ = to_html
+    def _repr_html_(self) -> Optional[str]:
+        return self.to_html() if self.measured else None
 
     def __repr__(self) -> str:
-        share, kind = len(self) / self.layout.n_edges, "held-out" if self.held_out else "training"
-        lines = [f"Circuit: {len(self):,} of {self.layout.n_edges:,} edges ({share:.1%})"]
-        lines[0] += f", faithfulness {self.faithfulness:.2f} on {self.prompts} {kind} prompts"
+        share = len(self) / self.layout.n_edges
+        line = f"Circuit: {len(self):,} of {self.layout.n_edges:,} edges ({share:.1%})"
+        if not self.measured:
+            return f"{line}, not measured yet: m.measure(circuit, pair)"
+        kind = {True: "held-out ", False: "training ", None: ""}[self.held_out]
+        lines = [f"{line}, faithfulness {self.faithfulness:.2f} on {self.prompts} {kind}prompts"]
         lines += [f"  {e['source']:>8} -> {e['target']:<12} effect {e['effect']:+.3f}" for e in self.edges(8)]
         return "\n".join(lines)
+
+    # ---- files and the Hugging Face Hub --------------------------------------------------------
+    def save(self, folder: Union[str, Path], title: str = "") -> Path:
+        """Write the circuit and a page that describes it into a folder.  :meth:`load` reads it again."""
+        from .share import save
+
+        return save(self, folder, title)
+
+    @classmethod
+    def load(cls, source: Union[str, Path], file: Optional[str] = None, revision: Optional[str] = None) -> "Circuit":
+        """Open a circuit from a folder, a file or the Hugging Face Hub.
+
+        >>> Circuit.load("someone/their-circuit")
+        >>> Circuit.load("samartho4/conewise-mib-circuits", "circuits/abs-True/ioi_gpt2/0.01_edges.pt")
+
+        Circuits of the Mechanistic Interpretability Benchmark are read too.  Those have no numbers, but
+        ``m.measure(circuit, pair)`` tests any circuit on your own prompts.
+        """
+        from .share import load
+
+        return load(source, file, revision)
+
+    def push_to_hub(self, repo_id: str, title: str = "", *, private: bool = False, token: Optional[str] = None) -> str:
+        """Share the circuit as ``you/some-name`` on the Hugging Face Hub and return its address.
+
+        The page shows the numbers, the strongest edges and up to four of the prompts.  Log in first, with
+        ``hf auth login`` or, in a notebook, ``huggingface_hub.login()``.
+        """
+        from .share import push
+
+        return push(self, repo_id, title, private, token)
 
 
 def find_circuit(
@@ -376,10 +425,23 @@ def find_circuit(
         sizes = (*(p for p in reversed(FRACTIONS) if p > size), size)
         config = SearchConfig(sizes, 50 if steps is None else steps, batch_size=min(16, len(train)), seed=seed)
         mask = CircuitSearch(kernel, train, valid, config, progress=progress).run()[size].to(kernel.device)
+    return measure_circuit(kernel, mask, prompts, valid, held_out)
+
+
+def measure_circuit(
+    kernel: EdgeKernel,
+    mask: Tensor,
+    prompts: PairBatch,
+    valid: Optional[PairBatch] = None,
+    held_out: Optional[bool] = None,
+) -> Circuit:
+    """The effects of the edges of a circuit on ``prompts``, and its faithfulness on ``valid`` (by default the same)."""
+    valid, mask = prompts if valid is None else valid, mask.bool().to(kernel.device)
     effect, count = kernel.empty_mask(), 0
     for idx in kernel.micro_batches(prompts, grad=True):
         effect += kernel.value_and_grad(mask.to(kernel.dtype), prompts.take(idx).to(kernel.device))[1] * len(idx)
         count += len(idx)
     full, empty, found = kernel.scores([kernel.full_mask(), kernel.empty_mask(), mask], valid).mean(1)
     faithfulness = float((found - empty) / (full - empty))
-    return Circuit(mask.cpu(), (effect / count).float().cpu(), kernel.layout, faithfulness, len(valid), held_out)
+    effect = (effect / count).float().cpu()
+    return Circuit(mask.cpu(), effect, kernel.layout, faithfulness, len(valid), held_out, d_model=kernel.d_model)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import warnings
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Sequence, Union
 
 import numpy as np
@@ -379,16 +381,52 @@ class Model:
         precision, and ``device=["cuda:0", "cuda:1"]`` splits the copy.
         """
         from .circuits import find_circuit
+
+        kernel, prompts = self._edges(pair, device)
+        return self._sign(find_circuit(kernel, prompts, size, objective, steps, seed, progress), pair)
+
+    def measure(self, circuit: "Circuit", pair: Pair, *, device: Union[str, torch.device, Sequence, None] = None) -> "Circuit":
+        """Test a circuit on other prompts: your own circuit, or one that somebody shared.
+
+        Returns a circuit with the same edges.  Its faithfulness and the effects of its edges are those on ``pair``.
+        """
+        from .circuits import measure_circuit
+
+        kernel, prompts = self._edges(pair, device)
+        mine, other = kernel.layout, circuit.layout
+        if mine != other:
+            raise ValueError(
+                f"the circuit belongs to a model with {other.n_layers} layers of {other.n_heads} heads, "
+                f"this one has {mine.n_layers} layers of {mine.n_heads} heads"
+            )
+        out = self._sign(measure_circuit(kernel, circuit.mask, prompts), pair)
+        if circuit.model and out.model and circuit.model != out.model:
+            warnings.warn(f"the circuit was found in {circuit.model}, and this model is {out.model}", stacklevel=2)
+        return out
+
+    def _edges(self, pair: Pair, device) -> tuple:
+        """The edge kernel on the right device, and the prompts in its format."""
         from .edges import EdgeKernel, PairBatch, fast_dtype
 
         if pair.metric.name != "logit_diff":
-            raise ValueError("circuits are searched for a logit difference; build the pair with an answer and a foil")
+            raise ValueError("circuits work with a logit difference; build the pair with an answer and a foil")
         places = [torch.device(d) for d in (device if isinstance(device, (list, tuple)) else [device or self.device])]
         if self._kernel is None or self._kernel_places != places:
             self._kernel = None  # frees the memory of the old copy first
             self._kernel, self._kernel_places = EdgeKernel.from_hf(self.hf, fast_dtype(places[0]), places), places
-        prompts = PairBatch(pair.clean.cpu(), pair.corrupt.cpu(), pair.read.cpu(), pair.metric.tokens.cpu())
-        return find_circuit(self._kernel, prompts, size, objective, steps, seed, progress)
+        return self._kernel, PairBatch(pair.clean.cpu(), pair.corrupt.cpu(), pair.read.cpu(), pair.metric.tokens.cpu())
+
+    def _sign(self, circuit: "Circuit", pair: Pair) -> "Circuit":
+        """Note which model and which prompts a circuit is about, for its page on the Hub."""
+        name = str(getattr(self.hf.config, "_name_or_path", "") or "")
+        if re.fullmatch(r"[\w.-]+(/[\w.-]+)?", name) and not Path(name).exists():  # not a folder on this machine
+            circuit.model = name
+        if self.tokenizer is not None:
+            for i in range(min(4, len(pair))):
+                n = int(pair.read[i]) + 1
+                texts = [pair.clean[i, :n], pair.corrupt[i, :n], *pair.metric.tokens[i].view(-1, 1)]
+                circuit.examples.append([self.tokenizer.decode(t.tolist()) for t in texts])
+        return circuit
 
     def _grid(self, site, base, src, ops, pair, layers, positions, units, naive) -> Grid:
         T = base.shape[1]

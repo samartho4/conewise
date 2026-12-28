@@ -10,7 +10,7 @@ __version__ = "0.2.0"
 # Names are imported on first use: torch and transformers take seconds to load, and the command line
 # and the MCP server should start at once.
 _EXPORTS = {
-    "circuits": ("Circuit", "CircuitSearch", "SearchConfig", "attribute_edges", "find_circuit", "top_edges"),
+    "circuits": ("Circuit", "CircuitSearch", "SearchConfig", "attribute_edges", "find_circuit", "measure_circuit", "top_edges"),
     "edges": ("CompiledCircuit", "EdgeKernel", "EdgeLayout", "PairBatch", "UnsupportedArchitecture", "fast_dtype"),
     "match": ("MatchConfig", "MatchSearch"),
     "metrics": ("Metric", "kl_from", "log_prob", "logit", "logit_diff", "prob"),
@@ -22,7 +22,7 @@ _MODULE_OF = {name: module for module, names in _EXPORTS.items() for name in nam
 __all__ = sorted(_MODULE_OF)
 
 if TYPE_CHECKING:
-    from .circuits import Circuit, CircuitSearch, SearchConfig, attribute_edges, find_circuit, top_edges  # noqa: F401
+    from .circuits import Circuit, CircuitSearch, SearchConfig, attribute_edges, find_circuit, measure_circuit, top_edges  # noqa: F401
     from .edges import CompiledCircuit, EdgeKernel, EdgeLayout, PairBatch, UnsupportedArchitecture, fast_dtype  # noqa: F401
     from .match import MatchConfig, MatchSearch  # noqa: F401
     from .metrics import Metric, kl_from, log_prob, logit, logit_diff, prob  # noqa: F401
