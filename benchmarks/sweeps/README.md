@@ -50,6 +50,10 @@ that happens. Useful options:
 * `--batch-sizes 16 64 256`: other batch sizes to try, for example on a larger machine.
 * `--interpreter pyvene=/path/to/python`: run one library in another environment.
 * `--threads N`: the default is `OMP_NUM_THREADS` if it is set, otherwise all cores.
+* `--device cuda`: run on a GPU, where 16, 64 and 256 cells per forward pass are tried. Install a torch that fits the GPU
+  instead of the one for CPUs. Every contender keeps its own copy of the model on the GPU.
+* `--dtype bfloat16`: for models that are used in half precision. Values then differ by up to a few tenths between
+  batch sizes, whatever the library, so the table on agreement says less.
 
 ## How the timing works
 
@@ -122,8 +126,8 @@ and in nnsight one invoke over repeated prompts is as fast as many invokes, with
   cannot matter, and with plain PyTorch you can also start at the patched layer from saved activations. None of
   the libraries documents a sweep that does this, so no contender does. conewise's speed comes from doing it.
 * The metric needs two logits. conewise computes only those two, the others the whole last position.
-* The prompts are short, the models small, and everything runs on a CPU. On a GPU, large batches cost less, so
-  the batched contenders will do better there relative to the rest.
+* The prompts are short and the models small. On a GPU, starting an operation costs more than a little extra work, so the
+  batched contenders do better there relative to the rest, and the gain grows with the size of the model.
 * Extrapolated times assume that all rows cost the same. In a check with GPT-2, scaling up 3 of 12 rows gave the
   time of the full sweep to within 12%.
 * The batch size is chosen from short runs. If two sizes are nearly equally fast, noise decides between them.

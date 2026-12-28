@@ -14,7 +14,7 @@ def markdown(header: list, rows: list, align: str = "---:") -> list:
 
 
 def seconds(s: float) -> str:
-    return f"{s:.0f}" if s >= 100 else f"{s:.1f}" if s >= 10 else f"{s:.2f}"
+    return f"{s:.0f}" if s >= 100 else f"{s:.1f}" if s >= 10 else f"{s:.2f}" if s >= 1 else f"{s:.3f}"
 
 
 def time_cell(result: dict | None) -> str:
@@ -93,7 +93,8 @@ def model_section(model: str, report: dict) -> list:
     if tried:
         out += ["Variants that were tried, in short runs on the first sweep. The fastest one of each contender was used:", ""]
         kept = {n: about[n]["tuning"]["variant"] for n, _, _ in tried}
-        rows = [[f"`{n}`", v, f"{1e3 * t:.0f}", "yes" if kept[n] == v else ""] for n, v, t in tried]
+        rows = [[f"`{n}`", v, f"{1e3 * t:.0f}" if t > 0.02 else f"{1e3 * t:.2f}", "yes" if kept[n] == v else ""]
+                for n, v, t in tried]  # fmt: skip
         out += markdown(["", "variant", "ms per cell", "used"], rows, align="---")
 
     problems = [f"`{n}`: {about[n]['failed'].splitlines()[-1]}" for n in names if "failed" in about[n]]
@@ -111,7 +112,9 @@ def render(report: dict) -> str:
     out = []
     if s["smoke"] or s["max_rows"] is not None:
         out += ["**Test run on a small part of every grid.** It shows that the harness works; the timings mean nothing.", ""]
-    out += [f"{m['cpu']}, {m['threads']} of {m['cores']} cores, float32."]
+    gpu = next((c["gpu"] for about in report["contenders"].values() for c in about.values() if c.get("gpu")), None)
+    where = gpu or f"{m['cpu']}, {m['threads']} of {m['cores']} cores"
+    out += [f"{where}, {s.get('dtype', 'float32')}."]
     out += [f"{s['prompts']} prompts per sweep, {s['rounds']} timed round{'s' if s['rounds'] > 1 else ''} after a warm-up.", ""]
     for model in report["contenders"]:
         out += model_section(model, report)

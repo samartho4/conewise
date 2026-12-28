@@ -33,7 +33,7 @@ HERE = Path(__file__).resolve().parent
 MODELS = {"gpt2": "openai-community/gpt2", "qwen": "Qwen/Qwen2.5-0.5B"}
 CONTENDERS = ("hf-hooks", "hf-hooks-batched", "transformer_lens", "nnsight", "pyvene", "conewise")
 REFERENCE = "hf-hooks"
-TOLERANCE = 1e-3
+TOLERANCE = {"float32": 1e-3}  # in half precision, passes with other batch sizes differ much more
 
 
 class Failed(Exception):
@@ -53,7 +53,7 @@ class Worker:
             "TOKENIZERS_PARALLELISM": "false",
         }
         self.process = subprocess.Popen(
-            [python, str(HERE / "worker.py"), name, str(inputs), str(args.threads)],
+            [python, str(HERE / "worker.py"), name, str(inputs), str(args.threads), args.device, args.dtype],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True, env=env,
         )  # fmt: skip
         self.about = self._answer()
@@ -204,7 +204,8 @@ def run_workload(workload: str, workers: dict, chosen: dict, inputs: dict, args)
         results[name]["largest_value"] = max(abs(x) for row in grid.values() for x in row)
         if name != REFERENCE and REFERENCE in grids:
             worst, compared = disagreement(grid, grids[REFERENCE])
-            results[name]["agreement"] = {"cells_compared": compared, "max_abs_difference": worst, "ok": worst <= TOLERANCE}
+            ok = worst <= TOLERANCE.get(args.dtype, 0.5)
+            results[name]["agreement"] = {"cells_compared": compared, "max_abs_difference": worst, "ok": ok}
     return list(results.values())
 
 
@@ -279,9 +280,12 @@ def parse(argv=None):
     add("--rounds", type=int, help="timed rounds, after one warm-up round (default 5)")
     add("--budget", type=float, default=30, metavar="S",
         help="seconds per contender, workload and round (default 30); longer sweeps are extrapolated")  # fmt: skip
-    add("--batch-sizes", type=int, nargs="+", metavar="N", help="cells per forward pass to try (default 4 8 16)")
+    add("--batch-sizes", type=int, nargs="+", metavar="N",
+        help="cells per forward pass to try (default 4 8 16, on a GPU 16 64 256)")  # fmt: skip
     add("--max-rows", type=int, metavar="N", help="run only this many rows of every grid, in every contender")
     add("--counterfactual", default="s2_io_flip_counterfactual", help="column of mib-bench/ioi with the corrupt prompts")
+    add("--device", default="cpu", help="cpu (default) or cuda")
+    add("--dtype", default="float32", choices=("float32", "bfloat16", "float16"), help="number format of the model")
     add("--threads", type=int, default=int(os.environ.get("OMP_NUM_THREADS") or os.cpu_count()),
         help="default: OMP_NUM_THREADS if it is set, else all cores")  # fmt: skip
     add("--python", default=sys.executable, help="interpreter for all contenders")
@@ -291,7 +295,8 @@ def parse(argv=None):
     add("--out", type=Path, default=Path("results.json"))
     add("--smoke", action="store_true", help="a very small run that only checks that everything works")
     args = ap.parse_args(argv)
-    usual = {"models": ["gpt2", "qwen"], "prompts": 8, "rounds": 5, "batch_sizes": [4, 8, 16], "max_rows": None}
+    sizes = [4, 8, 16] if args.device == "cpu" else [16, 64, 256]
+    usual = {"models": ["gpt2", "qwen"], "prompts": 8, "rounds": 5, "batch_sizes": sizes, "max_rows": None}
     small = {"models": ["gpt2"], "prompts": 2, "rounds": 1, "batch_sizes": [4], "max_rows": 1}
     for key, value in (small if args.smoke else usual).items():
         if getattr(args, key) is None:

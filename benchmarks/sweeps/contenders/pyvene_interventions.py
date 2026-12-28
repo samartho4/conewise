@@ -44,7 +44,12 @@ class Pyvene(Contender):
     def intervenable(self, work, layer: int, same_place: bool):
         unit = {"z": "h", "z_pos": "h.pos"}.get(work.name, "pos")
         config = {"layer": layer, "component": COMPONENT[work.site], "unit": unit}
-        return pv.IntervenableModel(config, model=self.hf, use_fast=same_place)
+        return self.placed(pv.IntervenableModel(config, model=self.hf, use_fast=same_place))
+
+    def placed(self, model):
+        if self.hf.device.type != "cpu":
+            model.set_device(self.hf.device)
+        return model
 
     def locations(self, cells: list) -> list:
         """Unit locations for one intervention: one entry per row of the batch, nested for ``h.pos``."""
@@ -71,7 +76,7 @@ class Pyvene(Contender):
         unit, n = ("h", self.n_heads) if site == "z" else ("pos", self.data.clean.shape[1])
         config = {"component": COMPONENT[site], "unit": unit, "max_number_of_units": n}
         layers = [{"layer": layer, "intervention_type": pv.CollectIntervention, **config} for layer in range(self.n_layers)]
-        model = pv.IntervenableModel(layers, model=self.hf)
+        model = self.placed(pv.IntervenableModel(layers, model=self.hf))
         everywhere = [[list(range(n))] * len(self.data.clean)] * self.n_layers
         return model(self.clean, unit_locations={"base": everywhere})[0][1]
 

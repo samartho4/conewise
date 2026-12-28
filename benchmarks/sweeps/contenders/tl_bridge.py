@@ -39,7 +39,7 @@ class TransformerLens(Contender):
 
     def __init__(self, hf, tokenizer, data):
         super().__init__(hf, tokenizer, data)
-        self.bridge = TransformerBridge.boot_transformers(data.model, hf_model=hf, tokenizer=tokenizer, device="cpu")
+        self.bridge = TransformerBridge.boot_transformers(data.model, hf_model=hf, tokenizer=tokenizer, device=str(hf.device))
 
     def variants(self, batch_sizes):
         return {"patching.get_act_patch_*": self.built_in} | {

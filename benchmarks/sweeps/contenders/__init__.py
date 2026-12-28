@@ -36,18 +36,24 @@ class Data:
         """``[cells * prompts, tokens, vocab]`` logits to ``[cells, prompts]`` answer-minus-foil differences."""
         last = logits[:, -1]
         n = len(last) // len(self.answer)
-        row = torch.arange(len(last))
+        row = torch.arange(len(last), device=last.device)
         return (last[row, self.answer.repeat(n)] - last[row, self.foil.repeat(n)]).view(n, -1)
 
 
 class Clock:
     """Lets a contender say when its one-off work is done, so that extrapolation scales only the rest."""
 
-    def __init__(self):
-        self.start, self.fixed = time.perf_counter(), 0.0
+    def __init__(self, wait=None):
+        self.wait = wait  # until the GPU has done all that was asked of it
+        self.start, self.fixed = self.now(), 0.0
+
+    def now(self) -> float:
+        if self.wait:
+            self.wait()
+        return time.perf_counter()
 
     def recorded(self) -> None:
-        self.fixed = time.perf_counter() - self.start
+        self.fixed = self.now() - self.start
 
 
 class Contender:
