@@ -326,6 +326,8 @@ class EdgeKernel:
         self.dtype = torch.float32  # nonlinear cores, norms and results
         self.lo = dtype  # weights and large matrix products
         self.cache_bytes = 24 * 2**20  # a micro-batch keeps its activation matrix below this size on CPU
+        self.gpu_share = 0.85  # and plans with this share of the free memory on a GPU
+        self.copy_weights = self.device.type != "cuda"  # compiled circuits keep the weights they use; too much for a GPU
 
     # ---- construction --------------------------------------------------------------------------
     @classmethod
@@ -693,7 +695,7 @@ class EdgeKernel:
                 need = low * d * (2 * rows + targets + 3 * most) + 4 * (6 * before + 3 * after + 2 * d * len(mine))
             else:
                 need = low * d * (rows + 4 * most) + 4 * (2 * before + after + d * len(mine))
-            room.append(0.85 * free / (need * (1.5 if mine[0].post is not None else 1)))
+            room.append(self.gpu_share * free / (need * (1.5 if mine[0].post is not None else 1)))
         return min(room)
 
     def micro_batches(self, batch: PairBatch, max_size: Optional[int] = None, grad: bool = False) -> list[Tensor]:
@@ -799,6 +801,11 @@ class EdgeKernel:
         return value.detach(), G, logits.detach()
 
 
+def _heads(blk: _Block, rows: Tensor, units: Tensor) -> _Block:
+    """An attention block with some of its heads."""
+    return replace(blk, W_in=blk.W_in[rows], b_in=blk.b_in[rows], W_out=blk.W_out[units])
+
+
 class CompiledCircuit:
     """A pruned circuit with the weights of its surviving components gathered in place.
 
@@ -818,6 +825,7 @@ class CompiledCircuit:
         self.sources = torch.nonzero(alive).flatten()
         row = {int(s): i for i, s in enumerate(self.sources)}
         self.has_input = bool(alive[0])
+        self.gathered = kernel.copy_weights  # else the weights are gathered whenever the circuit runs
         self.steps = []
         H = lay.n_heads
         for l in range(lay.n_layers):
@@ -831,12 +839,13 @@ class CompiledCircuit:
                 first, place = row[src.start + int(units[0])], kernel.places[kernel.part[l]]
                 if kind == "attn" and len(units) < H:
                     rows, units = torch.cat((units, units + H, units + 2 * H)).to(place), units.to(place)
-                    blk = replace(blk, W_in=blk.W_in[rows], b_in=blk.b_in[rows], W_out=blk.W_out[units])
+                    if self.gathered:
+                        blk = _heads(blk, rows, units)
                 else:
                     rows, units = None, None
                 up = self.sources[:first]
                 cols = M[up][:, dst] if rows is None else M[up][:, dst.start + rows.to(M.device)]
-                out = slice(first, first + blk.W_out.shape[0])
+                out = slice(first, first + (len(blk.W_out) if units is None else len(units)))
                 self.steps.append((l, kind, blk, rows, units, out, cols.t().contiguous().to(place)))
         self.readout = M[self.sources][:, -1:].t().contiguous().to(kernel.places[-1])
         self.rows = [int((self.sources < n).sum()) for n in kernel._rows()]
@@ -854,6 +863,7 @@ class CompiledCircuit:
             bb = (base.attn if kind == "attn" else base.mlp)[l]
             prefix = base.prefix[l]
             if rows is not None:
+                blk = blk if self.gathered else _heads(blk, rows, units)
                 bb = bb._replace(y=bb.y[rows], o=bb.o[units])
                 prefix = None if prefix is None else tuple(t[units] for t in prefix)
             p = k.part[l]

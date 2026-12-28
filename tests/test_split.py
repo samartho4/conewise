@@ -36,6 +36,15 @@ def test_a_split_model_gives_the_same_scores_and_gradients(family, parts):
                 torch.testing.assert_close(x, y)
 
 
+@pytest.mark.parametrize("family", (*SPLIT, "gemma2"))
+def test_circuits_without_a_copy_of_the_weights(family):
+    model = tiny(family)
+    k, b = cw.EdgeKernel.from_hf(model), batch(model.config.vocab_size)
+    want = k.scores(circuits(k), b)
+    k.copy_weights = False
+    torch.testing.assert_close(k.scores(circuits(k), b), want, rtol=0, atol=0)
+
+
 def test_more_devices_than_layers():
     model = tiny("llama")
     assert len(cw.EdgeKernel.from_hf(model, device=["cpu"] * 8).places) == model.config.num_hidden_layers
