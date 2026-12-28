@@ -161,7 +161,7 @@ class MatchSearch:
             J[i] = (g.flatten(1)[:, self.real] / self.scale).to(J.dtype).cpu()
             r[i] = ((z[:, 0] - z[:, 1]).cpu() - b.target[i]) / self.scale
 
-        parts = self.k.micro_batches(b.prompts, 16 if self.device.type == "cpu" else None, grad=True)
+        parts = self.k.micro_batches(b.prompts, None if self.k.split_batches else 16, grad=True)
         self.k.each(run, b.prompts, parts, grad=True)
         return r, J
 
