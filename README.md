@@ -60,6 +60,10 @@ Compared with plain hooks, TransformerLens 4.5, nnsight 0.8 and pyvene 0.1.8, ea
 variants. How much is saved depends on where the clean and the corrupt prompt differ.
 [All numbers](benchmarks/sweeps/RESULTS.md)
 
+Large models gain on a GPU, too. On one NVIDIA L4, patching the residual stream of Llama 3.1 8B at every layer and position
+of a 15-token prompt takes 0.3 seconds, and patching each of its 1,024 heads 1.2 seconds. With one full pass per change it is
+32 and 68 seconds.
+
 **Circuits.** Small parts of a model that carry a behaviour, scored on the public test split of the MIB benchmark. CMD says
 how far circuits are from behaving like the whole model: lower is better. CPR rewards circuits that do the task as strongly as
 possible: higher is better.
@@ -141,7 +145,8 @@ circuit.edges()  # [{"source": "a9.h9", "target": "logits", "effect": ...}, ...]
 
 [examples/circuit.py](examples/circuit.py) does this for "is" and "are" in GPT-2: 324 of the 32,491 connections keep
 96% to 101% of the logit difference on held-out prompts. The result depends a little on how the processor rounds. The search
-takes about a minute on two CPU cores. Supported are GPT-2, Llama, Mistral, Qwen2, Qwen3, Gemma 2 and GPT-NeoX.
+takes about a minute on two CPU cores. With Llama 3.1 8B, the same script takes four minutes on one NVIDIA L4 with 24 GB, and
+1% of the 1.6 million connections keep 99%. Supported are GPT-2, Llama, Mistral, Qwen2, Qwen3, Gemma 2 and GPT-NeoX.
 
 The same search runs on the [Mechanistic Interpretability Benchmark](https://github.com/aaronmueller/MIB) and
 writes circuits in the benchmark's own file format:
@@ -172,12 +177,12 @@ See [Working with an agent](docs/agents.md), including what the sandbox does not
 - How much it saves depends on your prompts. It helps most when clean and corrupt prompts differ late, and
   least when they differ from the first token on.
 - Layers must run one after another. Encoder-decoder models are not supported.
-- Circuit searches also run on GPUs: Gemma 2 2B on one with 16 GB, Llama 3.1 8B on one with 24 GB or on two with
-  16 GB. With `m.circuit(pair, device="cuda")` the model itself can stay in main memory. Everything else was developed
-  and tested on CPUs. That code is device-agnostic, but its speed on GPUs has not been measured or tuned.
-- Real weights were tested with GPT-2 and Qwen2.5-0.5B, and the circuit searches also with Gemma 2 2B and Llama 3.1 8B.
-  The other model types were tested with small random models. Before its first answer about a model, conewise compares
-  itself with full passes on that model.
+- It also runs on GPUs, but was developed on CPUs and has hardly been tuned for them. Circuit searches need a GPU with
+  16 GB for Gemma 2 2B, and one with 24 GB or two with 16 GB for Llama 3.1 8B. With `m.circuit(pair, device="cuda")` the
+  model itself can stay in main memory.
+- Real weights were tested with GPT-2, Qwen2.5-0.5B and Llama 3.1 8B, and the circuit searches also with Gemma 2 2B. The
+  other model types were tested with small random models. Before its first answer about a model, conewise compares itself
+  with full passes on that model.
 - Circuits found with `objective="maximise"` do a task more strongly than the model does. That is what one of the
   benchmark's scores asks for, but it does not explain the model. The default, `"match"`, does not do that.
 

@@ -38,10 +38,7 @@ SHARE = {  # of the time
 LONG = ("arc_easy", "arc_challenge")
 
 # Sizes go from 50% to 0.1% of all edges.
-STEPS = {  # of maximise, scaled to the time there is; the largest circuits count most for CPR
-    "gemma2": [700, 500, 350, 250, 250, 150, 120, 100, 100],
-    "llama3": [900, 650, 350, 200, 150, 90, 70, 50, 50],
-}
+STEPS = [700, 500, 350, 250, 250, 150, 120, 100, 100]  # of maximise, scaled to the time there is
 ROUNDS = [5, 8, 8, 8, 8, 6, 5, 4, 3]  # of match: how the time is shared between the sizes
 
 
@@ -101,8 +98,8 @@ def search(kernel: EdgeKernel, tokenizer, pair: str, objective: str, seconds: fl
         size = 8 if task in (*LONG, "mcqa") else 16
         if not (checkpoint.exists() and plan.exists()):
             step = seconds_per_step(kernel, train, size)
-            scale = min(2.5, 0.85 * (seconds - (time.time() - begin)) / (step * sum(STEPS[model])))
-            plan.write_text(json.dumps([max(20, int(n * scale)) for n in STEPS[model]]))
+            scale = min(2.5, 0.85 * (seconds - (time.time() - begin)) / (step * sum(STEPS)))
+            plan.write_text(json.dumps([max(20, int(n * scale)) for n in STEPS]))
         valid = (32 if model == "llama3" else 64) * (2 if task in LONG else 3)
         config = SearchConfig(steps=json.loads(plan.read_text()), batch_size=size, valid_prompts=valid)
         found = CircuitSearch(kernel, train, held, config, checkpoint, watched).run()

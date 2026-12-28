@@ -127,8 +127,9 @@ Difference of conewise, prompt by prompt, with 95% intervals: +0.137 against Ite
 
 The leaderboard uses a private split. For the names task, that split has names and objects that are not in the public data
 ([paper](https://arxiv.org/abs/2504.13151), section 2.1). So all circuits were also scored on prompts with names, objects and
-nouns that occur in no public split and in none of our searches ([`unseen_prompts.py`](unseen_prompts.py)). The names task
-has 1,000 such prompts, in the sentence patterns of the public test split. Multiple choice has 500.
+nouns that occur in no public split and in none of our searches ([`unseen_prompts.py`](unseen_prompts.py)). There are 1,000
+such prompts for the names task, in the sentence patterns of the public test split, and 1,000 for multiple choice (500 for
+Qwen2.5).
 
 CMD:
 
@@ -171,7 +172,7 @@ benchmark allows. These tables show how well circuits carry over to new words, n
   model and have circuits for all twelve pairs.
 - **That code is not the official evaluator, but agrees with it.** See below.
 - **Hardware.** GPT-2 and Qwen2.5: two CPU cores with 6 GB of memory. Gemma 2: two NVIDIA T4 GPUs, one search on each. Llama 3.1:
-  one NVIDIA L4. On the GPUs, searches and scores used float16.
+  two T4 GPUs together for the CPR circuits, and one NVIDIA L4 for the CMD circuits. On the GPUs, searches and scores used float16.
 
 To repeat it for GPT-2 and the names task:
 
