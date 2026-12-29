@@ -49,7 +49,6 @@ packages = ["src/conewise"]
 content-type = "text/markdown"
 fragments = [{ path = "README.md" }]
 substitutions = [
-  { pattern = 'pip install git\+https://github\.com/samartho4/conewise', replacement = 'pip install conewise' },
   { pattern = '(src|srcset)="(docs/[^"]+)"', replacement = '\1="https://raw.githubusercontent.com/samartho4/conewise/main/\2"' },
   { pattern = '(\]\(|href=")(?!https?:|#)', replacement = '\1https://github.com/samartho4/conewise/blob/main/' },
 ]
