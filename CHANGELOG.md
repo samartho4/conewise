@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- [GPT-2 looks at gender when it guesses who gets the drink](docs/who-gets-the-drink.md): a finding, with a script to check it.
+- The front page says how much of the speed you could get by hand in other libraries.
+
 ## 0.3.1
 
 - conewise is on PyPI: `pip install conewise`.

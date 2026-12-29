@@ -5,8 +5,9 @@
 GPT-2 goes on with "Anna". It has 32,491 connections between its attention heads and MLPs, and most of them have nothing to do with
 that. Which ones are enough?
 
-This is an open challenge. Small circuits for this task exist, but they often fail as soon as the names or the sentence change.
-So here, only circuits that hold in **new** sentences count.
+This is an open challenge. Small circuits for this task exist, but they lose a part of the effect as soon as the names or the sentence
+change. One reason is that [GPT-2 also looks at gender](../docs/who-gets-the-drink.md), and the usual prompts are mostly about two men.
+So here, only circuits count that hold in **new** sentences, with a man and a woman in each of them.
 
 ## Results
 

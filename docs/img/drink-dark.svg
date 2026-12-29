@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 710 194" width="710" height="194" role="img" aria-label="When a man gives the drink, GPT-2 prefers the woman in 74% of the sentences. When a woman gives it, in 27%." font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<text x="0" y="16" font-size="16" font-weight="600" text-anchor="start" fill="#f0f6fc">“When John and Mary went to the store, ___ gave a drink to …”</text>
+<text x="0" y="37" font-size="13" font-weight="400" text-anchor="start" fill="#9198a1">How often GPT-2 prefers the woman’s or the man’s name, in 800 sentences with 104 names</text>
+<text x="0" y="87" font-size="18" font-weight="600" text-anchor="start" fill="#f0f6fc">Peter</text>
+<text x="0" y="106" font-size="13" font-weight="400" text-anchor="start" fill="#9198a1">a man gives it</text>
+<path d="M156 62H563.4v54H156a6 6 0 0 1-6-6V68a6 6 0 0 1 6-6z" fill="#4493f8"/>
+<path d="M565.4 62H704a6 6 0 0 1 6 6v42a6 6 0 0 1-6 6H565.4z" fill="#f0883e"/>
+<text x="162" y="84" font-size="13" font-weight="600" text-anchor="start" fill="#0d1117">to Mary</text>
+<text x="162" y="105" font-size="18" font-weight="700" text-anchor="start" fill="#0d1117">74%</text>
+<text x="698" y="84" font-size="13" font-weight="600" text-anchor="end" fill="#0d1117">to John</text>
+<text x="698" y="105" font-size="18" font-weight="700" text-anchor="end" fill="#0d1117">26%</text>
+<text x="0" y="165" font-size="18" font-weight="600" text-anchor="start" fill="#f0f6fc">Susan</text>
+<text x="0" y="184" font-size="13" font-weight="400" text-anchor="start" fill="#9198a1">a woman gives it</text>
+<path d="M156 140H300.2v54H156a6 6 0 0 1-6-6V146a6 6 0 0 1 6-6z" fill="#4493f8"/>
+<path d="M302.2 140H704a6 6 0 0 1 6 6v42a6 6 0 0 1-6 6H302.2z" fill="#f0883e"/>
+<text x="162" y="162" font-size="13" font-weight="600" text-anchor="start" fill="#0d1117">to Mary</text>
+<text x="162" y="183" font-size="18" font-weight="700" text-anchor="start" fill="#0d1117">27%</text>
+<text x="698" y="162" font-size="13" font-weight="600" text-anchor="end" fill="#0d1117">to John</text>
+<text x="698" y="183" font-size="18" font-weight="700" text-anchor="end" fill="#0d1117">73%</text>
+</svg>

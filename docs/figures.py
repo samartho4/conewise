@@ -253,6 +253,28 @@ def circuits(t: dict) -> str:
     return svg(804, top + len(rows) * row - 6, label, out)
 
 
+# --------------------------------------------------------------------------------------------------
+# Who gets the drink?  The numbers are the output of examples/who_gets_the_drink.py
+# --------------------------------------------------------------------------------------------------
+def drink(t: dict) -> str:
+    left, full, thick = 150, 560, 54
+    out = [text(0, 16, "“When John and Mary went to the store, ___ gave a drink to …”", t["ink"], 16, weight=600)]
+    out.append(
+        text(0, 37, "How often GPT-2 prefers the woman’s or the man’s name, in 800 sentences with 104 names", t["quiet"], 13)
+    )
+    for i, (giver, who, her) in enumerate((("Peter", "a man gives it", 0.74), ("Susan", "a woman gives it", 0.27))):
+        y, w = 62 + i * 78, full * her
+        out += [text(0, y + 25, giver, t["ink"], 18, weight=600), text(0, y + 44, who, t["quiet"], 13)]
+        a, b, c, d = left + 6, left + w - 1, left + w + 1, left + full - 6
+        out.append(f'<path d="M{a} {y}H{b:.1f}v{thick}H{a}a6 6 0 0 1-6-6V{y + 6}a6 6 0 0 1 6-6z" fill="{t["accent"]}"/>')
+        out.append(f'<path d="M{c:.1f} {y}H{d}a6 6 0 0 1 6 6v{thick - 12}a6 6 0 0 1-6 6H{c:.1f}z" fill="{t["edit"]}"/>')
+        for x, name, share, anchor in ((left + 12, "Mary", her, "start"), (left + full - 12, "John", 1 - her, "end")):
+            out.append(text(x, y + 22, f"to {name}", t["page"], 13, anchor, 600))
+            out.append(text(x, y + 43, f"{share:.0%}", t["page"], 18, anchor, 700))
+    label = "When a man gives the drink, GPT-2 prefers the woman in 74% of the sentences. When a woman gives it, in 27%."
+    return svg(left + full, 62 + 78 + thick, label, out)
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     for theme, t in THEMES.items():
@@ -263,6 +285,7 @@ if __name__ == "__main__":
             "circuit": circuit(t),
             "speed": speed(t),
             "circuits": circuits(t),
+            "drink": drink(t),
         }
         for name, picture in figures.items():
             (OUT / f"{name}-{theme}.svg").write_text(picture, encoding="utf-8")

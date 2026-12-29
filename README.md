@@ -20,11 +20,15 @@ To find out how a language model does something, you change its activations and 
 question takes one run of the model, and a study needs thousands. conewise keeps the first run and repeats only the part that a
 change can reach. The answers are those of full runs, up to rounding.
 
-- **Patch every layer and word of Llama 3.1 8B in 1.3 seconds**, where other libraries need 18.
+- **Patch every layer and word of Llama 3.1 8B in 1.3 seconds.** Other libraries need 18, or about 8 if you leave out by hand the
+  words that cannot matter.
 - **Find circuits:** the few connections that do a job without the rest of the model. On a public benchmark, they beat the best
   other public entry in 23 of 24 comparisons.
 - **Use your own model.** It works on unmodified Hugging Face models, among them Llama, Qwen, Mistral, Gemma, Phi and OLMo.
   [106 types](docs/compatibility.md) gave exact results.
+
+**New:** [GPT-2 looks at gender when it guesses who gets the drink](docs/who-gets-the-drink.md), and the usual benchmark can hardly
+see it, because 715 of its 1,000 test sentences are about two men.
 
 ## Try it in your browser
 
@@ -83,8 +87,9 @@ Heads do not work alone. A circuit is a small set of connections that does the j
 </picture>
 
 Nobody told the search about the paper. All 13 heads in [this circuit](https://huggingface.co/samartho4/conewise-mib-circuits) are
-among the 26 that the paper describes. In new sentences, a circuit this small loses a part of the effect. How few connections are
-enough for *any* sentence? That is [an open challenge](challenge), and you can take part.
+among the 26 that the paper describes. But when a man and a woman are in the sentence, a circuit this small loses a part of the
+effect, because [GPT-2 also looks at gender](docs/who-gets-the-drink.md). How few connections are enough for *any* sentence? That is
+[an open challenge](challenge), and you can take part.
 
 conewise needs Python 3.10, PyTorch 2.4 and transformers 5, or newer.
 
@@ -124,8 +129,9 @@ How much you gain depends on the model, the machine and the prompts:
 | attention heads, every position | – | – | 11x | 15x | – |
 <!-- /RESULTS -->
 
-In these prompts, one late word differs. That suits conewise. When they differ from the first name on, it is 1.8 to 3.8 times
-faster with GPT-2 on the CPU. It pays with memory: 2.6 GB on top of Llama 3.1 8B, where the others need 0.3 GB.
+In these prompts, one late word differs. That suits conewise, because it skips the words before that word by itself. If you do that by
+hand in the other libraries, the gain in the rows with words or positions is about half as large. When the prompts differ from the
+first name on, conewise is 1.8 to 3.8 times faster with GPT-2 on the CPU. It pays with memory: 2.6 GB on top of Llama 3.1 8B, where the others need 0.3 GB.
 [All numbers, and how they were measured](benchmarks/sweeps/RESULTS.md)
 
 ### Circuits
@@ -213,6 +219,7 @@ conewise is for asking many questions about the same prompts. It does not make a
 ## Join in
 
 - **Take the challenge:** [how few connections does GPT-2 need?](challenge)
+- **Follow an open trail:** [how does GPT-2 get from the giver's name to the other gender?](docs/who-gets-the-drink.md) Nobody knows yet.
 - **Ask, or show what you found:** [Discussions](https://github.com/samartho4/conewise/discussions)
 - **A number looks wrong, or your model is refused:** [open an issue](https://github.com/samartho4/conewise/issues/new/choose)
 - **Write code:** start with a [good first issue](https://github.com/samartho4/conewise/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
