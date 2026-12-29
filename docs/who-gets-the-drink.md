@@ -79,6 +79,10 @@ The older ones do it clearly, the newer ones hardly. These are 192 sentences for
 
 ## Check it yourself
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/samartho4/conewise/blob/main/examples/drink.ipynb)
+
+[The notebook](../examples/drink.ipynb) runs in your browser and takes four minutes. You can put in your own names. Or on your machine:
+
 ```bash
 python examples/who_gets_the_drink.py          # GPT-2 small. Needs only torch and transformers
 python examples/who_gets_the_drink.py gpt2-xl  # or another model from the Hugging Face Hub
