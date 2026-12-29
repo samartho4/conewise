@@ -1,12 +1,11 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-fancy-pypi-readme"]
 build-backend = "hatchling.build"
 
 [project]
 name = "conewise"
-dynamic = ["version"]
+dynamic = ["version", "readme"]
 description = "Interpretability infrastructure that recomputes only what an intervention can change."
-readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -16,6 +15,11 @@ classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = ["torch>=2.4", "transformers>=5.0", "numpy>=1.26"]
@@ -39,6 +43,15 @@ path = "src/conewise/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/conewise"]
+
+# PyPI shows the README too, where relative links lead nowhere.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+fragments = [{ path = "README.md" }]
+substitutions = [
+  { pattern = '(src|srcset)="(docs/[^"]+)"', replacement = '\1="https://raw.githubusercontent.com/samartho4/conewise/v$HFPR_VERSION/\2"' },
+  { pattern = '(\]\(|href=")(?!https?:|#)', replacement = '\1https://github.com/samartho4/conewise/blob/main/' },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -20,7 +20,7 @@ body:
     id: versions
     attributes:
       label: Versions of conewise, torch and transformers
-      placeholder: conewise 0.3.0, torch 2.16.0, transformers 5.27.1
+      placeholder: conewise 0.3.1, torch 2.16.0, transformers 5.27.1
   - type: textarea
     id: why
     attributes:

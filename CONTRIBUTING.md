@@ -41,3 +41,8 @@ What a change needs:
   does not help.
 - **Work with an AI model is welcome**, since conewise was written with one. Read what you send, run it, and say what you did not
   check.
+
+## A new version
+
+For maintainers: write the number into `src/conewise/__init__.py` and `CITATION.cff`, and what changed into `CHANGELOG.md`. Then
+publish a release on GitHub with the tag `v` and the number. PyPI gets it by itself.

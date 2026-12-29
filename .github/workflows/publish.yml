@@ -1,8 +1,11 @@
 name: publish to PyPI
-# Started by hand from the Actions tab.  Before the first time, PyPI has to trust this workflow:
-# https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/
+# Runs when a release is published on GitHub, and can be started again by hand from the Actions tab.
+# PyPI trusts this workflow, so there is no password or token anywhere: https://docs.pypi.org/trusted-publishers/
 # Project conewise, owner samartho4, repository conewise, workflow publish.yml, environment pypi.
-on: workflow_dispatch
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -13,7 +16,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install build && python -m build
+      - run: pip install build twine && python -m build && twine check --strict dist/*
+      - name: The tag of the release is the version of the package
+        if: github.event_name == 'release'
+        run: ls "dist/conewise-${GITHUB_REF_NAME#v}-py3-none-any.whl"
       - uses: actions/upload-artifact@v7
         with:
           name: dist
@@ -21,7 +27,9 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
-    environment: pypi
+    environment:
+      name: pypi
+      url: https://pypi.org/project/conewise/
     permissions:
       id-token: write
     steps:

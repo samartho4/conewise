@@ -141,7 +141,7 @@ def page(circuit: Circuit, title: str = "", repo_id: str = "") -> str:
             "The effect is an estimate of how much the difference between the two answers shrinks without that connection.",
         ]
         lines += ["`a9.h9` is head 9 of layer 9, which reads through `<q>`, `<k>` and `<v>`. `m0` is the MLP of layer 0.", ""]
-    lines += ["## Open it", "", "```python", "import conewise as cw", ""]
+    lines += ["## Open it", "", "```bash", "pip install conewise", "```", "", "```python", "import conewise as cw", ""]
     lines += [f'm = cw.load("{model or "the/model"}")', f'circuit = cw.Circuit.load("{repo_id or "this/repository"}")']
     lines += ["print(circuit)", "", "# the same connections on prompts of your own"]
     lines += ["print(m.measure(circuit, m.pair(clean=..., corrupt=..., answer=..., foil=...)))", "```", ""]

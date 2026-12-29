@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- conewise is on PyPI: `pip install conewise`.
+- The page of a shared circuit says how to install conewise. The rest is the same as in 0.3.0.
+
 ## 0.3.0
 
 - Circuits can be kept, shared and opened: `circuit.save`, `circuit.push_to_hub` and `Circuit.load` with the Hugging Face Hub.

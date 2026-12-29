@@ -7,7 +7,7 @@ authors:
     family-names: Sharma
 repository-code: https://github.com/samartho4/conewise
 license: Apache-2.0
-version: 0.3.0
+version: 0.3.1
 date-released: 2026-12-29
 keywords:
   - mechanistic interpretability
