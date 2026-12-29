@@ -27,8 +27,8 @@ change can reach. The answers are those of full runs, up to rounding.
 - **Use your own model.** It works on unmodified Hugging Face models, among them Llama, Qwen, Mistral, Gemma, Phi and OLMo.
   [106 types](docs/compatibility.md) gave exact results.
 
-**New:** [GPT-2 looks at gender when it guesses who gets the drink](docs/who-gets-the-drink.md), and the usual benchmark can hardly
-see it, because 715 of its 1,000 test sentences are about two men.
+**New:** [GPT-2 looks at gender when it guesses who gets the drink](docs/who-gets-the-drink.md), and so does Llama 3.1. The usual
+benchmark can hardly show that, because 715 of its 1,000 test sentences are about two men.
 
 ## Try it in your browser
 
@@ -225,6 +225,8 @@ conewise is for asking many questions about the same prompts. It does not make a
 - **A number looks wrong, or your model is refused:** [open an issue](https://github.com/samartho4/conewise/issues/new/choose)
 - **Write code:** start with a [good first issue](https://github.com/samartho4/conewise/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
   and [CONTRIBUTING.md](CONTRIBUTING.md)
+
+If you like conewise, a star helps others to find it.
 
 ## Cite
 

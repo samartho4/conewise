@@ -2,7 +2,8 @@
 
 ## Not released yet
 
-- [GPT-2 looks at gender when it guesses who gets the drink](docs/who-gets-the-drink.md): a finding, with a script to check it.
+- [GPT-2 looks at gender when it guesses who gets the drink](docs/who-gets-the-drink.md): a finding, with scripts to check it in
+  GPT-2 and eleven other models.
 - The front page says how much of the speed you could get by hand in other libraries.
 
 ## 0.3.1

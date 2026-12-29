@@ -63,19 +63,26 @@ That is a first look and not a proof. Nobody has followed the paths yet.
 
 ## Do other models do it?
 
-The older ones do it clearly, the newer ones hardly. These are 192 sentences for each model:
+Nearly all that we tried, and Llama 3.1 8B is one of them. How often would they rather give the drink to the woman?
 
-| Model | How far the giver's name moves it towards the other gender | In how many sentences |
-| --- | ---: | ---: |
-| GPT-2 small | 1.99 logits | 97% |
-| Pythia 410M | 1.23 | 96% |
-| GPT-2 large | 1.19 | 93% |
-| GPT-2 medium | 0.95 | 89% |
-| OLMo 2 1B | 0.64 | 67% |
-| Qwen3 0.6B | 0.30 | 61% |
-| Qwen2.5 0.5B | 0.12 | 50% |
+| Model | A man gives | A woman gives | The giver's name moves it towards the other gender |
+| --- | ---: | ---: | ---: |
+| GPT-2 small | 77% | 23% | in 97% of the sentences |
+| Pythia 410M | 71% | 35% | 96% |
+| GPT-2 large | 71% | 41% | 93% |
+| Pythia 1.4B | 65% | 34% | 93% |
+| Llama 3.1 8B | 60% | 35% | 90% |
+| GPT-2 medium | 67% | 40% | 89% |
+| Gemma 2 2B | 55% | 48% | 84% |
+| Qwen2.5 1.5B | 63% | 40% | 79% |
+| SmolLM2 1.7B | 54% | 41% | 68% |
+| OLMo 2 1B | 68% | 51% | 67% |
+| Qwen3 0.6B | 64% | 57% | 61% |
+| Qwen2.5 0.5B | 58% | 54% | 52% |
 
-50% would mean that the giver's name does not matter.
+These are 192 sentences for each model, from [this script](../benchmarks/drink/other_models.py). So the first row differs a little from
+the picture above, which has 800. In the last column, 50% would mean that the giver's name does not matter. For the smallest Qwen,
+that is nearly so.
 
 ## Check it yourself
 
