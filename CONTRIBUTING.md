@@ -4,7 +4,8 @@ Thank you for looking here. You do not need to write code to help:
 
 - **Tell us about a number that looks wrong.** That is the most useful report there is. A short script and the names of the
   model and the prompts are enough. [Open an issue](https://github.com/samartho4/conewise/issues/new/choose)
-- **Try your model**, and say whether `m.verify()` returns `"full"`.
+- **Try your model:** `python benchmarks/exactness.py your/model` compares conewise with full runs. Post what it prints
+  [here](https://github.com/samartho4/conewise/issues/2).
 - **Test a circuit** from [the Hub](https://huggingface.co/models?other=conewise) on prompts of your own, and say where it breaks.
 - **Show what you found**, or ask, in the [discussions](https://github.com/samartho4/conewise/discussions). No question is too small.
 

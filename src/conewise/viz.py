@@ -29,20 +29,23 @@ def heatmap(values: Sequence[Sequence[float]], rows: Sequence, columns: Sequence
     show = len(columns) <= 24
     cell = "min-width:2.6em;" if show else "min-width:0.9em;"
     box = "font:12px/1.35 system-ui,sans-serif;overflow-x:auto;color:#111;background:#fff;padding:8px;border-radius:6px"
+    head = (
+        "color:#111;background:#fff;border:0;font-weight:500;"  # said again for each, because notebooks have their own styles
+    )
     out = [f'<div style="{box}">']
     if title:
         out.append(f'<div style="font-weight:600;margin:0 0 6px">{html.escape(title)}</div>')
-    out.append('<table style="border-collapse:separate;border-spacing:1px"><thead><tr>')
-    out.append(f'<th style="text-align:left;font-weight:500">{html.escape(row_name)} \\ {html.escape(column_name)}</th>')
-    out += [f'<th style="font-weight:500;padding:0 3px;white-space:pre">{html.escape(str(c))}</th>' for c in columns]
+    out.append('<table style="border-collapse:separate;border-spacing:1px;border:0;font:inherit"><thead><tr>')
+    out.append(f'<th style="{head}text-align:left">{html.escape(row_name)} \\ {html.escape(column_name)}</th>')
+    out += [f'<th style="{head}text-align:center;padding:0 3px;white-space:pre">{html.escape(str(c))}</th>' for c in columns]
     out.append("</tr></thead><tbody>")
     for name, line in zip(rows, values):
-        out.append(f'<tr><th style="text-align:right;font-weight:500;padding-right:6px">{html.escape(str(name))}</th>')
+        out.append(f'<tr><th style="{head}text-align:right;padding:2px 6px 2px 3px">{html.escape(str(name))}</th>')
         for c, v in zip(columns, line):
             bg, fg = _colour(v, limit)
             tip = html.escape(f"{row_name} {name}, {column_name} {c}: {v:+.4f}", quote=True)
             text = f"{v:+.2f}" if show else ""
-            style = f"background:{bg};color:{fg};{cell}text-align:center;padding:2px 3px"
+            style = f"background:{bg};color:{fg};{cell}border:0;text-align:center;padding:2px 3px"
             out.append(f'<td title="{tip}" style="{style}">{text}</td>')
         out.append("</tr>")
     out.append("</tbody></table></div>")
@@ -54,11 +57,12 @@ LIGHT = {"page": "#ffffff", "ink": "#111111", "quiet": "#66707a", "box": "#eef1f
 
 
 def diagram(n_layers: int, n_heads: int, edges: Sequence[tuple[str, str, Optional[float]]], *, title: str = "", note: str = "",
-            colours: Optional[dict] = None) -> str:  # fmt: skip
+            colours: Optional[dict] = None, fluid: bool = False) -> str:  # fmt: skip
     """A circuit as a picture: the input at the bottom, one row per layer, the logits on top.
 
     ``edges`` are ``(source, target, effect)`` with names like ``input``, ``a9.h6``, ``m9`` and ``logits``.  Lines are
-    wider for larger effects, and an effect of ``None`` is not known.
+    wider for larger effects, and an effect of ``None`` is not known.  With ``fluid``, the picture is as wide as the page
+    allows, which notebooks need: some of them would cut it off.
     """
     c = {**LIGHT, **(colours or {})}
     left, top = 62, 34 + 18 * bool(title) + 18 * bool(note)
@@ -78,8 +82,8 @@ def diagram(n_layers: int, n_heads: int, edges: Sequence[tuple[str, str, Optiona
         style = f'font-size="{size}" font-weight="{weight}" text-anchor="{anchor}" fill="{colour}"'
         return f'<text x="{x:.1f}" y="{y:.1f}" {style}>{html.escape(words, quote=False)}</text>'
 
-    size = f'viewBox="0 0 {width:.0f} {height:.0f}" width="{width:.0f}" height="{height:.0f}"'
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" {size} style="max-width:100%;height:auto" role="img" '
+    size = f'width="100%" style="max-width:{width:.0f}px"' if fluid else f'width="{width:.0f}" height="{height:.0f}"'
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:.0f} {height:.0f}" {size} role="img" '
            f'aria-label="{html.escape(title or "circuit", quote=True)}" font-family="system-ui,sans-serif">',
            f'<rect width="100%" height="100%" rx="6" fill="{c["page"]}"/>']  # fmt: skip
     if title:

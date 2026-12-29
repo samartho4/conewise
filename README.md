@@ -204,7 +204,8 @@ conewise is for asking many questions about the same prompts. It does not make a
 - It needs decoder-only models whose layers run one after another.
 - Circuit searches support GPT-2, Llama, Mistral, Qwen2, Qwen3, Gemma 2 and GPT-NeoX. Gemma 2 2B needs a GPU with 16 GB, Llama 3.1
   8B one with 24 GB or two with 16 GB.
-- On GPUs, activation patching and circuit searches were tried, and the other functions were not.
+- GPUs work. For GPT-2 and Qwen3 0.6B on an NVIDIA T4, every function was compared with full runs. In float32, no result was off by
+  more than 0.0001 logits. In float16, which rounds more, it was up to 0.1. [This script](benchmarks/exactness.py) does the same for your model.
 - Circuits found with `objective="maximise"` do a task more strongly than the model does. One score of the benchmark asks for that,
   but it does not explain the model. The default, `"match"`, looks for circuits that behave like the model.
 

@@ -339,7 +339,7 @@ class Circuit:
             merged[pair] = merged.get(pair, 0.0) + (e["effect"] or 0.0)
         return [(a, b, v if self.measured else None) for (a, b), v in merged.items()]
 
-    def to_svg(self, k: int = 150, colours: Optional[dict] = None) -> str:
+    def to_svg(self, k: int = 150, colours: Optional[dict] = None, fluid: bool = False) -> str:
         """The ``k`` strongest edges as a picture, from the input at the bottom to the logits on top."""
         from .viz import diagram
 
@@ -347,7 +347,7 @@ class Circuit:
         note = f"The {k} strongest are drawn. " if len(self) > k else ""
         note += "Red connections help the answer, blue ones work against it." if self.measured else ""
         return diagram(self.layout.n_layers, self.layout.n_heads, self._arrows(k), title=f"{title}, {numbers}", note=note,
-                       colours=colours)  # fmt: skip
+                       colours=colours, fluid=fluid)  # fmt: skip
 
     def to_html(self) -> str:
         """A heatmap of :meth:`heads`."""
@@ -361,7 +361,7 @@ class Circuit:
                        title=title)  # fmt: skip
 
     def _repr_svg_(self) -> str:
-        return self.to_svg()
+        return self.to_svg(fluid=True)
 
     def __repr__(self) -> str:
         share = len(self) / self.layout.n_edges

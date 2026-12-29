@@ -71,6 +71,9 @@ def test_circuits_show_themselves():
     clean = torch.randint(3, 97, (12, 8), generator=g)
     corrupt = clean.roll(1, 0)
     c = m.circuit(m.pair(clean, corrupt, clean[:, 0], corrupt[:, 0]), 0.2, steps=1)
-    assert c._repr_svg_() == c.to_svg() and "The 3 strongest are drawn" in c.to_svg(3)
+    assert c._repr_svg_() == c.to_svg(fluid=True) and "The 3 strongest are drawn" in c.to_svg(3)
+    fixed, fluid = (ElementTree.fromstring(c.to_svg(fluid=f)) for f in (False, True))
+    assert fixed.get("viewBox") == fluid.get("viewBox") == f"0 0 {fixed.get('width')} {fixed.get('height')}"
+    assert fluid.get("width") == "100%" and fluid.get("height") is None
     assert c.to_svg(3).count("<path") <= 3 < c.to_svg().count("<path") and "strongest" not in c.to_svg()
     assert 'fill="#000001"' in c.to_svg(colours={"page": "#000001"})

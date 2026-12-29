@@ -4,7 +4,9 @@
 
 - Circuits can be kept, shared and opened: `circuit.save`, `circuit.push_to_hub` and `Circuit.load` with the Hugging Face Hub.
   `m.measure(circuit, pair)` tests a circuit on other prompts.
+- Circuits draw themselves: in a notebook, or with `circuit.to_svg()`.
 - `m.pair(..., kind=...)` says which kind each prompt is, for example its sentence. Circuit searches then fit every kind.
+- `benchmarks/exactness.py` compares every function with full runs of your model. Tried on an NVIDIA T4 with GPT-2 and Qwen3 0.6B.
 - Notebooks that open in Colab and Kaggle: first steps, capitals in Qwen3 on a free GPU, and an open challenge.
 - Sandbox: if the set-up code had put large tensors into shared memory, a run could be stopped for using too much memory without
   having used it. Fixed.
