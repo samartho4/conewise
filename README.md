@@ -4,7 +4,6 @@
 
 <p align="center">
   <a href="https://github.com/samartho4/conewise/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/samartho4/conewise/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://pypi.org/project/conewise/"><img alt="PyPI" src="https://img.shields.io/pypi/v/conewise?color=257de0"></a>
   <a href="https://colab.research.google.com/github/samartho4/conewise/blob/main/examples/tour.ipynb"><img alt="Open in Colab" src="https://colab.research.google.com/assets/colab-badge.svg"></a>
   <a href="https://kaggle.com/kernels/welcome?src=https://github.com/samartho4/conewise/blob/main/examples/tour.ipynb"><img alt="Open in Kaggle" src="https://kaggle.com/static/images/open-in-kaggle.svg"></a>
   <a href="https://huggingface.co/samartho4/conewise-mib-circuits"><img alt="Circuits on Hugging Face" src="https://img.shields.io/badge/circuits-Hugging%20Face-ffd21e?logo=huggingface&logoColor=ffd21e"></a>
@@ -37,7 +36,7 @@ change can reach. The answers are those of full runs, up to rounding.
 ## Or on your machine
 
 ```bash
-pip install conewise
+pip install git+https://github.com/samartho4/conewise
 ```
 
 ```python
