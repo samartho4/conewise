@@ -85,7 +85,7 @@ Nobody told the search about the paper. All 13 heads in [this circuit](https://h
 among the 26 that the paper describes. In new sentences, a circuit this small loses a part of the effect. How few connections are
 enough for *any* sentence? That is [an open challenge](challenge), and you can take part.
 
-It needs Python 3.10, PyTorch 2.4 and transformers 5, or newer.
+conewise needs Python 3.10, PyTorch 2.4 and transformers 5, or newer.
 
 ## What you can do
 
