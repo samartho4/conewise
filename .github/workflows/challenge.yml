@@ -1,0 +1,21 @@
+name: challenge
+# The referee of the open challenge tests every circuit in challenge/circuits.
+on:
+  push:
+    branches: [main]
+    paths: ["challenge/**"]
+  pull_request:
+    paths: ["challenge/**"]
+permissions:
+  contents: read
+jobs:
+  referee:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e .
+      - run: python challenge/referee.py challenge/circuits/*.json

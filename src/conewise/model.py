@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import math
 import re
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Iterable, Optional, Sequence, Union
 
 import numpy as np
 import torch
@@ -414,6 +415,34 @@ class Model:
             warnings.warn(f"the circuit was found in {circuit.model}, and this model is {out.model}", stacklevel=2)
         return out
 
+    def circuit_from(self, edges: Iterable) -> "Circuit":
+        """The circuit with exactly these edges, for example to change a circuit by hand.
+
+        ``edges`` are pairs of names such as ``("a9.h9", "logits")`` or ``("m0", "a3.h0<q>")``, or rows of
+        :meth:`Circuit.edges`.  The circuit has no numbers yet: :meth:`measure` tests it.
+
+            >>> smaller = m.circuit_from(circuit.edges()[:200])  # the 200 strongest
+        """
+        from .circuits import Circuit
+        from .edges import EdgeLayout
+
+        config = self.hf.config
+        parallel = config.model_type == "gpt_neox" and bool(config.use_parallel_residual)
+        layout = EdgeLayout(self.n_layers, self.n_heads, parallel)
+        row, column = ({name: i for i, name in enumerate(names)} for names in (layout.src_names, layout.dst_names))
+        mask = torch.zeros(layout.real.shape, dtype=torch.bool)
+        for edge in edges:
+            source, target = (edge["source"], edge["target"]) if isinstance(edge, dict) else edge
+            if source not in row or target not in column:
+                raise ValueError(
+                    f"no connection from {source!r} to {target!r}. A source is 'input', a head like 'a1.h0' or an MLP like "
+                    "'m1'. A target is an input of a head, 'a1.h0<q>', 'a1.h0<k>' or 'a1.h0<v>', or an MLP, or 'logits'"
+                )
+            if not layout.real[row[source], column[target]]:
+                raise ValueError(f"no connection from {source!r} to {target!r}: the target comes first in the model")
+            mask[row[source], column[target]] = True
+        return Circuit(mask, torch.zeros(mask.shape), layout, math.nan, 0, None, self._name(), self.d_model)
+
     def _edges(self, pair: Pair, device) -> tuple:
         """The edge kernel on the right device, and the prompts in its format."""
         from .edges import EdgeKernel, PairBatch, fast_dtype
@@ -427,11 +456,14 @@ class Model:
         prompts = (pair.clean, pair.corrupt, pair.read, pair.metric.tokens, pair.kind)
         return self._kernel, PairBatch(*(None if t is None else t.cpu() for t in prompts))
 
+    def _name(self) -> str:
+        """The name of the model on the Hub, or nothing if it is a folder on this machine."""
+        name = str(getattr(self.hf.config, "_name_or_path", "") or "")
+        return name if re.fullmatch(r"[\w.-]+(/[\w.-]+)?", name) and not Path(name).exists() else ""
+
     def _sign(self, circuit: "Circuit", pair: Pair) -> "Circuit":
         """Note which model and which prompts a circuit is about, for its page on the Hub."""
-        name = str(getattr(self.hf.config, "_name_or_path", "") or "")
-        if re.fullmatch(r"[\w.-]+(/[\w.-]+)?", name) and not Path(name).exists():  # not a folder on this machine
-            circuit.model = name
+        circuit.model = self._name()
         if self.tokenizer is not None:
             for i in range(min(4, len(pair))):
                 n = int(pair.read[i]) + 1

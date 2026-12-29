@@ -113,6 +113,19 @@ m.measure(circuit, other_pair)
 In [Where is Paris?](../examples/capitals.ipynb), a circuit that was found with one wording of a question is tested on three
 others.
 
+### Change it by hand
+
+```python
+edges = circuit.edges()  # the strongest first
+smaller = m.circuit_from(edges[:200])
+m.measure(smaller, pair)
+
+m.circuit_from([("m0", "a5.h5<q>"), ("a5.h5", "a8.h6<v>"), ("a8.h6", "a9.h9<q>"), ("a9.h9", "logits")])
+```
+
+`a9.h9` is head 9 of layer 9, and `m0` the MLP of layer 0. A head reads three things: `<q>`, `<k>` and `<v>`. In a notebook, a circuit
+shows itself as a picture, and `circuit.to_svg()` returns that picture.
+
 ### Keep it, share it, open one
 
 ```python

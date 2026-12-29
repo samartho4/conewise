@@ -1,15 +1,19 @@
 """How few connections does GPT-2 need?  The referee of the open challenge: README.md has the rules.
 
-    python challenge/referee.py you/your-circuit
+    python challenge/referee.py challenge/circuits/*.json
+    python challenge/referee.py you/your-circuit            (a repository on the Hugging Face Hub)
 
 A circuit passes if each of the ten sentences below keeps 80% to 120% of what the whole model does.  Then the number of
 connections counts, and fewer are better.  Please do not search on these sentences or these names.
 """
 
+import json
 import sys
+from pathlib import Path
 
 import conewise as cw
 
+MODEL = "openai-community/gpt2"
 SENTENCES = [
     "When {} and {} went to the store, {} gave a drink to",
     "After {} and {} sat down in the garden, {} told a story to",
@@ -46,16 +50,41 @@ def score(m, circuit):
     return {s: m.measure(circuit, prompts(m, [s] * len(couples), couples)).faithfulness for s in SENTENCES}
 
 
+def ok(share):
+    return 0.8 <= round(share, 3) <= 1.2  # as it is printed
+
+
+def passes(kept):
+    return all(map(ok, kept.values()))
+
+
 def report(m, circuit):
     """Print what is left in each sentence, and whether the circuit passes."""
     kept = score(m, circuit)
-    good = {sentence: 0.8 <= share <= 1.2 for sentence, share in kept.items()}
     for sentence, share in kept.items():
-        print(f"{share:5.0%} {'ok ' if good[sentence] else 'NO '} {sentence}")
-    print(f"{len(circuit):,} connections: the circuit {'passes' if all(good.values()) else 'does not pass'}")
+        print(f"{share:6.1%} {'ok ' if ok(share) else 'NO '} {sentence}")
+    print(f"{len(circuit):,} connections: the circuit {'passes' if passes(kept) else 'does not pass'}")
+    return passes(kept)
+
+
+def write(circuit, path, who, how):
+    """A circuit as a small text file, for a pull request."""
+    edges = [f"{e['source']} -> {e['target']}" for e in circuit.edges()]
+    Path(path).write_text(json.dumps({"who": who, "how": how, "connections": len(edges), "edges": edges}, indent=1) + "\n")
+
+
+def read(m, source):
+    """A circuit from such a file, or from a folder or a repository on the Hugging Face Hub."""
+    if not str(source).endswith(".json"):
+        return cw.Circuit.load(source)
+    return m.circuit_from(edge.split(" -> ") for edge in json.loads(Path(source).read_text())["edges"])
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    report(cw.load("openai-community/gpt2"), cw.Circuit.load(*sys.argv[1:3]))
+    m, failed = cw.load(MODEL), []
+    for source in sys.argv[1:]:
+        print(f"\n{source}")
+        failed += [] if report(m, read(m, source)) else [source]
+    sys.exit(f"\ndoes not pass: {', '.join(failed)}" if failed else 0)

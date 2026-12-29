@@ -131,6 +131,27 @@ def test_the_faithfulness_of_a_circuit_can_be_checked_by_hand(pair):
     assert float((mine - empty) / (full - empty)) == pytest.approx(c.faithfulness, abs=0.02)
 
 
+def test_a_circuit_can_be_built_by_hand(pair):
+    m, p = pair
+    c = m.circuit(p, 0.1, steps=1)
+    same = m.circuit_from(c.edges())
+    assert torch.equal(same.mask, c.mask) and same.layout == c.layout and not same.measured
+    checked = m.measure(same, p)
+    assert checked.faithfulness == pytest.approx(m.measure(c, p).faithfulness, abs=1e-6)
+    few = m.circuit_from([("input", "m0"), ["m0", "a1.h0<q>"], {"source": "a1.h0", "target": "logits"}])
+    assert len(few) == 3 and {(e["source"], e["target"]) for e in few.edges()} >= {("m0", "a1.h0<q>")}
+    for bad in (("a1.h0", "a1.h1<q>"), ("m1", "m0"), ("logits", "m0"), ("a0.h0", "a1.h0"), ("a0.h99", "logits")):
+        with pytest.raises(ValueError, match="no connection from"):
+            m.circuit_from([bad])
+    assert len(m.circuit_from([])) == 0
+
+
+def test_the_layout_of_a_circuit_by_hand_is_that_of_the_kernel():
+    for family in ("gpt2", "llama", "gpt_neox"):
+        m = cw.Model(tiny(family))
+        assert m.circuit_from([("input", "logits")]).layout == cw.EdgeKernel.from_hf(m.hf).layout
+
+
 def test_the_search_hears_about_the_kinds_of_prompts(pair, monkeypatch):
     m, p = pair
     answer, foil = p.metric.tokens.T
