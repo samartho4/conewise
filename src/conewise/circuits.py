@@ -29,6 +29,7 @@ from typing import Callable, Mapping, Optional, Sequence, Union
 import torch
 from torch import Tensor
 
+from ._names import plural
 from .edges import EdgeKernel, EdgeLayout, PairBatch
 from .mib import FRACTIONS, budget
 
@@ -369,7 +370,7 @@ class Circuit:
         if not self.measured:
             return f"{line}, not measured yet: m.measure(circuit, pair)"
         kind = {True: "held-out ", False: "training ", None: ""}[self.held_out]
-        lines = [f"{line}, faithfulness {self.faithfulness:.2f} on {self.prompts} {kind}prompts"]
+        lines = [f"{line}, faithfulness {self.faithfulness:.2f} on {plural(self.prompts, kind + 'prompt')}"]
         lines += [f"  {e['source']:>8} -> {e['target']:<12} effect {e['effect']:+.3f}" for e in self.edges(8)]
         return "\n".join(lines)
 

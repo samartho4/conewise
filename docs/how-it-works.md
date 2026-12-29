@@ -44,7 +44,7 @@ row *joins* the batch at its own entry layer. Neighbouring start positions are m
 extra positions costs less than launching another set of layer calls. `Plan.explain()` shows the outcome:
 
 ```
-168 interventions x 1 prompts, 12 layers, 14 positions
+168 interventions x 1 prompt, 12 layers, 14 positions
   one full forward pass per intervention           28,224 layer-positions   100.0%
   skip 112 of 168 that cannot matter                9,408 layer-positions    33.3%
   start at the layer that is edited                 4,788 layer-positions    17.0%

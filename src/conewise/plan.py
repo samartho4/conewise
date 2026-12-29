@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ._names import plural
+
 
 @dataclass(frozen=True)
 class CostModel:
@@ -85,7 +87,7 @@ class Plan:
         ]
         width = max(len(s) for s, _ in steps)
         lines = [
-            f"{self.n_cells:,} interventions x {self.n_examples:,} prompts, "
+            f"{plural(self.n_cells, 'intervention')} x {plural(self.n_examples, 'prompt')}, "
             f"{self.n_layers} layers, {self.n_positions} positions"
         ]
         for s, w in steps:

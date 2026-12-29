@@ -271,7 +271,7 @@ def test_pairs_that_cannot_work_are_explained(session):
     assert "same tokens" in call(session, "make_pair", True, **QUESTION | {"corrupt": CLEAN})[0]
     assert "begin with the same token" in call(session, "make_pair", True, **QUESTION | {"foil": "mary went"})[0]
     assert "2 prompts and corrupt has 1" in call(session, "make_pair", True, **QUESTION | {"clean": [CLEAN, CLEAN]})[0]
-    assert "3 entries for 1 prompts" in call(session, "make_pair", True, **QUESTION | {"answer": ["a", "b", "c"]})[0]
+    assert "3 entries for 1 prompt;" in call(session, "make_pair", True, **QUESTION | {"answer": ["a", "b", "c"]})[0]
     text, about = call(session, "make_pair", **QUESTION | {"answer": " mary went"})
     assert "more than one token" in text and about["notes"]
 

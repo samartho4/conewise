@@ -33,7 +33,7 @@ import numpy as np
 import torch
 
 from . import capsule
-from ._names import HEAD_SITES, SITES, ToolError
+from ._names import HEAD_SITES, SITES, ToolError, plural
 from .capsule import claim_stdout
 from .model import Model, Pair, load
 from .sandbox import Limits, WarmSandbox, open_doors, plain, plain_data, probe
@@ -305,7 +305,9 @@ class Session:
         for name, x in (("answer", answer), ("foil", foil)):
             texts = [x] * n if isinstance(x, str) else x
             if len(texts) != n:
-                raise ToolError(f"{name} has {len(x)} entries for {n} prompts; give one for each prompt, or a single string")
+                raise ToolError(
+                    f"{name} has {len(x)} entries for {plural(n, 'prompt')}; give one for each prompt, or a single string"
+                )
             ids = [self.m.tokenizer(t, add_special_tokens=False)["input_ids"] for t in texts]
             if not all(ids):
                 raise ToolError(f"{name} is empty")

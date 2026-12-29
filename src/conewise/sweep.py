@@ -9,6 +9,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from ._names import plural
 from .engine import HEAD_SITES, SITES, Edit, Engine, Run
 from .metrics import Metric
 from .plan import Batch, CostModel, Plan, make_plan
@@ -174,7 +175,8 @@ class Grid:
             e, axes = e[:, None], [axes[0], (self.site, [""])]
         (row_name, rows), (column_name, columns) = axes
         what = "share of the gap closed" if self.target is not None else "change of the metric"
-        title = title if title is not None else f"{self.site}: {what}, mean of {self.values.shape[-1]} prompts"
+        n = self.values.shape[-1]
+        title = title if title is not None else f"{self.site}: {what}, {'mean of ' if n > 1 else ''}{plural(n, 'prompt')}"
         return heatmap(e.tolist(), rows, columns, row_name=row_name, column_name=column_name, title=title)
 
     def _repr_html_(self) -> Optional[str]:
@@ -187,7 +189,7 @@ class Grid:
 
     def __repr__(self) -> str:
         shape = " x ".join(f"{len(labels)} {name}" for name, labels in self.axes)
-        lines = [f"Grid({self.site}: {shape}, {self.values.shape[-1]} prompts)"]
+        lines = [f"Grid({self.site}: {shape}, {plural(self.values.shape[-1], 'prompt')})"]
         for row in self.top(5):
             where = ", ".join(f"{k} {v}" for k, v in row.items() if k != "effect")
             lines.append(f"  {where:<32} effect {row['effect']:+.3f}")

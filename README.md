@@ -64,7 +64,7 @@ print(m.patch(pair, "z"))  # every attention head
 ```
 
 ```
-Grid(z: 12 layer x 12 head, 1 prompts)
+Grid(z: 12 layer x 12 head, 1 prompt)
   layer 8, head 10                 effect +0.251
   layer 7, head 3                  effect +0.172
   layer 10, head 7                 effect -0.138

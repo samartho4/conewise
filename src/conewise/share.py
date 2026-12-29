@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 
 import torch
 
+from ._names import plural
 from .edges import EdgeLayout
 
 if TYPE_CHECKING:
@@ -125,8 +126,9 @@ def page(circuit: Circuit, title: str = "", repo_id: str = "") -> str:
     text = f"{len(circuit):,} of the {circuit.layout.n_edges:,} connections in {of} ({share:.1%})."
     if circuit.measured:
         kind = " that the search did not see" if circuit.held_out else ""
-        text += f" On {circuit.prompts:,} prompts{kind}, they keep {circuit.faithfulness:.0%} of the model's preference for the"
-        text += " right answer. Every other connection carries what it carries on a second prompt, which has another answer."
+        text += f" On {plural(circuit.prompts, 'prompt')}{kind}, they keep {circuit.faithfulness:.0%} of the model's preference"
+        text += " for the right answer."
+        text += " Every other connection carries what it carries on a second prompt, which has another answer."
     lines += [text, ""]
     if circuit.examples:
         lines += ["## The question", "", "| Prompt | Answer | Second prompt | Its answer |", "| --- | --- | --- | --- |"]

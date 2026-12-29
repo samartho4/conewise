@@ -27,8 +27,8 @@ smaller. There are two ways to send it in:
 
 - **As a file.** `referee.write(circuit, "your-name.json", ...)` makes a small text file. Add it to [circuits](circuits) in a pull
   request, and a line to the table. A robot runs the referee on it.
-- **On the Hugging Face Hub.** `circuit.push_to_hub("you/gpt2-names")`, and post the link in the
-  [discussions](https://github.com/samartho4/conewise/discussions). We test it and add it to the table.
+- **On the Hugging Face Hub.** `circuit.push_to_hub("you/gpt2-names")`, and post the link in
+  [the discussion](https://github.com/samartho4/conewise/discussions/8). We test it and add it to the table.
 
 On your machine, the referee is one line:
 

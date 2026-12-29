@@ -6,5 +6,10 @@ SITES = ("resid_pre", "q", "k", "v", "pattern", "z", "attn_out", "mlp_act", "mlp
 HEAD_SITES = ("q", "k", "v", "pattern", "z")
 
 
+def plural(n: int, thing: str) -> str:
+    """``1 prompt``, ``2 prompts``."""
+    return f"{n:,} {thing}{'' if n == 1 else 's'}"
+
+
 class ToolError(Exception):
     """A request cannot be answered; the message says what to do instead."""
