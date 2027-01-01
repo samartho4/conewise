@@ -326,6 +326,13 @@ Difference of conewise, prompt by prompt, with 95% intervals: +1.336 against MAt
 
 </details>
 
+## A faster official evaluation
+
+The official evaluator spends much of its time in two broadcast-multiply-and-sum steps of TransformerLens 2.15.
+[`faster_official_eval.py`](faster_official_eval.py) replaces both with the same einsum. Evaluating three GPT-2
+circuits on 40 IOI prompts took 92.9 seconds before and 16.5 after on two CPU cores, and the scores agreed to
+about six digits. Not measured on a GPU. [`time_official.py`](time_official.py) is the measurement.
+
 ## Prompts that nobody has seen
 
 The leaderboard uses a private split. For the names task, that split has names and objects that are not in the public data
